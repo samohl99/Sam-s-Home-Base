@@ -1,0 +1,356 @@
+package com.homebase.launcher.ui.ring
+
+import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.foundation.Canvas
+import androidx.compose.foundation.Image
+import androidx.compose.foundation.gestures.awaitEachGesture
+import androidx.compose.foundation.gestures.awaitFirstDown
+import androidx.compose.foundation.gestures.horizontalDrag
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.width
+import androidx.compose.material3.Text
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.key
+import androidx.compose.runtime.mutableIntStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.rememberUpdatedState
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.geometry.Rect
+import androidx.compose.ui.geometry.Size
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.Shadow
+import androidx.compose.ui.graphics.TransformOrigin
+import androidx.compose.ui.graphics.drawscope.Stroke
+import androidx.compose.ui.graphics.drawscope.rotate
+import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.hapticfeedback.HapticFeedbackType
+import androidx.compose.ui.input.pointer.AwaitPointerEventScope
+import androidx.compose.ui.input.pointer.PointerInputChange
+import androidx.compose.ui.input.pointer.changedToUpIgnoreConsumed
+import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.input.pointer.positionChange
+import androidx.compose.ui.input.pointer.util.VelocityTracker
+import androidx.compose.ui.input.pointer.util.addPointerInputChange
+import androidx.compose.ui.layout.Layout
+import androidx.compose.ui.layout.layoutId
+import androidx.compose.ui.layout.onGloballyPositioned
+import androidx.compose.ui.layout.positionInWindow
+import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.platform.LocalHapticFeedback
+import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.onClick
+import androidx.compose.ui.semantics.onLongClick
+import androidx.compose.ui.semantics.role
+import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.text.TextStyle
+import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.Constraints
+import androidx.compose.ui.unit.Dp
+import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
+import com.homebase.launcher.data.AppEntry
+import kotlin.math.abs
+import kotlin.math.floor
+import kotlin.math.roundToInt
+
+/**
+ * Apps on a tilted ring around a planet. Still until dragged; a horizontal drag that starts on
+ * the ring spins it with inertia and snaps one app to the front. Front apps are bigger, back apps
+ * smaller and behind the planet. Touches that start off the ring, or that move vertically, are
+ * left alone so the pager and (later) swipe-up still get them.
+ *
+ * App bounds passed to the callbacks are in window coordinates.
+ */
+@Composable
+fun OrbitRing(
+    apps: List<AppEntry>,
+    config: RingConfig,
+    state: RingState,
+    onAppClick: (AppEntry, Rect) -> Unit,
+    onAppLongClick: (AppEntry, Rect) -> Unit,
+    onFrontChanged: (Int) -> Unit,
+    modifier: Modifier = Modifier,
+) {
+    val scope = rememberCoroutineScope()
+    val haptics = LocalHapticFeedback.current
+    val density = LocalDensity.current
+    val holder = remember { GeometryHolder() }
+    var pressed by remember { mutableIntStateOf(-1) }
+
+    val currentApps by rememberUpdatedState(apps)
+    val currentClick by rememberUpdatedState(onAppClick)
+    val currentLongClick by rememberUpdatedState(onAppLongClick)
+    val currentFrontChanged by rememberUpdatedState(onFrontChanged)
+
+    val iconMaxDp = config.iconSize * config.frontScale
+    val itemWidthDp = iconMaxDp * 1.45f
+    val iconMaxPx = with(density) { iconMaxDp.toPx() }
+    val labelPx = with(density) { (LabelGap + LabelLineHeight.toDp()).toPx() }
+
+    fun boundsInWindow(index: Int): Rect? {
+        val g = holder.geometry ?: return null
+        if (index !in 0 until g.count) return null
+        return g.iconBounds(g.transform(index, state.position)).translate(holder.windowOffset)
+    }
+
+    fun click(index: Int) {
+        val app = currentApps.getOrNull(index) ?: return
+        currentClick(app, boundsInWindow(index) ?: Rect.Zero)
+    }
+
+    fun longClick(index: Int) {
+        val app = currentApps.getOrNull(index) ?: return
+        haptics.performHapticFeedback(HapticFeedbackType.LongPress)
+        currentLongClick(app, boundsInWindow(index) ?: Rect.Zero)
+    }
+
+    fun release(velocity: Float) {
+        state.release(scope, velocity, currentApps.size) { front -> currentFrontChanged(front) }
+    }
+
+    Layout(
+        modifier = modifier
+            .onGloballyPositioned { holder.windowOffset = it.positionInWindow() }
+            .pointerInput(state) {
+                awaitEachGesture {
+                    val down = awaitFirstDown(requireUnconsumed = false)
+                    val geo = holder.geometry ?: return@awaitEachGesture
+                    if (!geo.isOnRing(down.position)) return@awaitEachGesture
+
+                    // A finger on a spinning ring stops it, like a hand on a wheel; that touch doesn't launch.
+                    val wasSpinning = state.isAnimating
+                    state.stop()
+                    val hit = if (wasSpinning) -1 else geo.hitTest(down.position, state.position)
+                    pressed = hit
+                    try {
+                        val decision = if (hit >= 0) {
+                            withTimeoutOrNull(viewConfiguration.longPressTimeoutMillis) {
+                                awaitDecision(down, viewConfiguration.touchSlop)
+                            } ?: Decision(Outcome.LongPress)
+                        } else {
+                            awaitDecision(down, viewConfiguration.touchSlop)
+                        }
+                        when (decision.outcome) {
+                            Outcome.Tap -> if (hit >= 0) click(hit) else if (wasSpinning) release(0f)
+                            Outcome.LongPress -> {
+                                pressed = -1
+                                longClick(hit)
+                                consumeUntilUp()
+                            }
+                            Outcome.Drag -> {
+                                pressed = -1
+                                val tracker = VelocityTracker()
+                                tracker.addPointerInputChange(down)
+                                decision.change?.let { tracker.addPointerInputChange(it) }
+                                state.dragBy(-decision.dx * geo.slotsPerPx)
+                                val completed = horizontalDrag(down.id) { change ->
+                                    tracker.addPointerInputChange(change)
+                                    state.dragBy(-change.positionChange().x * geo.slotsPerPx)
+                                    change.consume()
+                                }
+                                val maxV = viewConfiguration.maximumFlingVelocity
+                                val vx = if (completed) tracker.calculateVelocity().x.coerceIn(-maxV, maxV) else 0f
+                                release(-vx * geo.slotsPerPx)
+                            }
+                            Outcome.Cancel -> if (wasSpinning) release(0f)
+                        }
+                    } finally {
+                        pressed = -1
+                    }
+                }
+            },
+        content = {
+            if (config.showOrbit) {
+                OrbitArc(holder, config, back = true, Modifier.layoutId(OrbitBackId))
+                OrbitArc(holder, config, back = false, Modifier.layoutId(OrbitFrontId))
+            }
+            Planet(config, Modifier.fillMaxSize().layoutId(PlanetId))
+            apps.forEachIndexed { index, app ->
+                key(app.key) {
+                    RingItem(
+                        app = app,
+                        iconSizeDp = iconMaxDp,
+                        itemWidthDp = itemWidthDp,
+                        pressed = pressed == index,
+                        labelAlpha = { holder.geometry?.let { g -> g.labelAlpha(g.depth(index, state.position)) } ?: 1f },
+                        modifier = Modifier
+                            .layoutId(index)
+                            .semantics(mergeDescendants = true) {
+                                contentDescription = app.label
+                                role = Role.Button
+                                onClick { click(index); true }
+                                onLongClick { longClick(index); true }
+                            },
+                    )
+                }
+            }
+        },
+    ) { measurables, constraints ->
+        val width = constraints.maxWidth
+        val height = constraints.maxHeight
+        val geo = RingGeometry.fit(width.toFloat(), height.toFloat(), apps.size, config, iconMaxPx, labelPx)
+        holder.geometry = geo
+        val planetPx = geo.planetSizePx.roundToInt()
+        val full = Constraints.fixed(width, height)
+
+        val placeables = measurables.map { m ->
+            val id = m.layoutId
+            id to when (id) {
+                OrbitBackId, OrbitFrontId -> m.measure(full)
+                PlanetId -> m.measure(Constraints.fixed(planetPx, planetPx))
+                else -> m.measure(Constraints())
+            }
+        }
+
+        layout(width, height) {
+            val position = state.position // read here so spinning only re-places, never recomposes
+            placeables.forEach { (id, p) ->
+                when (id) {
+                    OrbitBackId -> p.place(0, 0, zIndex = -3f)
+                    PlanetId -> p.place(
+                        (geo.center.x - p.width / 2f).roundToInt(),
+                        (geo.center.y - p.height / 2f).roundToInt(),
+                        zIndex = 0f,
+                    )
+                    OrbitFrontId -> p.place(0, 0, zIndex = 0.5f)
+                    is Int -> {
+                        val t = geo.transform(id, position)
+                        // In front of the planet on the near half of the ring, behind it on the far half.
+                        val z = if (t.depth >= 0f) 1f + t.depth else -1f + t.depth
+                        val left = t.x - p.width / 2f
+                        val top = t.y - iconMaxPx / 2f
+                        val x = floor(left).toInt()
+                        val y = floor(top).toInt()
+                        val s = t.scale / config.frontScale
+                        p.placeWithLayer(x, y, zIndex = z) {
+                            translationX = left - x
+                            translationY = top - y
+                            scaleX = s
+                            scaleY = s
+                            alpha = t.alpha
+                            transformOrigin = TransformOrigin(0.5f, (iconMaxPx / 2f) / p.height)
+                        }
+                    }
+                }
+            }
+        }
+    }
+}
+
+/** Geometry from the last layout pass, shared with gesture handling and drawing (not snapshot state). */
+private class GeometryHolder {
+    var geometry: RingGeometry? = null
+    var windowOffset: Offset = Offset.Zero
+}
+
+@Composable
+private fun RingItem(
+    app: AppEntry,
+    iconSizeDp: Dp,
+    itemWidthDp: Dp,
+    pressed: Boolean,
+    labelAlpha: () -> Float,
+    modifier: Modifier = Modifier,
+) {
+    val pressScale by animateFloatAsState(if (pressed) 0.9f else 1f, label = "press")
+    Column(modifier.width(itemWidthDp), horizontalAlignment = Alignment.CenterHorizontally) {
+        Image(
+            bitmap = app.icon,
+            contentDescription = null,
+            modifier = Modifier
+                .size(iconSizeDp)
+                .graphicsLayer {
+                    scaleX = pressScale
+                    scaleY = pressScale
+                },
+        )
+        Spacer(Modifier.height(LabelGap))
+        Text(
+            text = app.label,
+            style = LabelStyle,
+            maxLines = 1,
+            overflow = TextOverflow.Ellipsis,
+            textAlign = TextAlign.Center,
+            modifier = Modifier.graphicsLayer { alpha = labelAlpha() },
+        )
+    }
+}
+
+@Composable
+private fun OrbitArc(holder: GeometryHolder, config: RingConfig, back: Boolean, modifier: Modifier) {
+    Canvas(modifier.fillMaxSize()) {
+        val g = holder.geometry ?: return@Canvas
+        rotate(degrees = config.rollDeg, pivot = g.center) {
+            drawArc(
+                color = if (back) config.orbitColor.copy(alpha = config.orbitColor.alpha * 0.6f) else config.orbitColor,
+                startAngle = if (back) 180f else 0f,
+                sweepAngle = 180f,
+                useCenter = false,
+                topLeft = Offset(g.center.x - g.rx, g.center.y - g.ry),
+                size = Size(2f * g.rx, 2f * g.ry),
+                style = Stroke(width = 1.5.dp.toPx()),
+            )
+        }
+    }
+}
+
+private enum class Outcome { Tap, LongPress, Drag, Cancel }
+
+private class Decision(val outcome: Outcome, val change: PointerInputChange? = null, val dx: Float = 0f)
+
+/**
+ * Follows one finger until it lifts (tap) or moves past touch slop. Mostly-horizontal movement
+ * becomes a ring drag and is consumed; mostly-vertical movement is left for the parent.
+ */
+private suspend fun AwaitPointerEventScope.awaitDecision(down: PointerInputChange, touchSlop: Float): Decision {
+    var total = Offset.Zero
+    while (true) {
+        val event = awaitPointerEvent()
+        val change = event.changes.firstOrNull { it.id == down.id } ?: return Decision(Outcome.Cancel)
+        if (change.changedToUpIgnoreConsumed()) {
+            return Decision(if (change.isConsumed) Outcome.Cancel else Outcome.Tap)
+        }
+        if (change.isConsumed) return Decision(Outcome.Cancel)
+        val delta = change.positionChange()
+        total += delta
+        if (total.getDistance() > touchSlop) {
+            return if (abs(total.x) >= abs(total.y)) {
+                change.consume()
+                Decision(Outcome.Drag, change, delta.x)
+            } else {
+                Decision(Outcome.Cancel)
+            }
+        }
+    }
+}
+
+private suspend fun AwaitPointerEventScope.consumeUntilUp() {
+    do {
+        val event = awaitPointerEvent()
+        event.changes.forEach { it.consume() }
+    } while (event.changes.any { it.pressed })
+}
+
+private const val OrbitBackId = "orbitBack"
+private const val OrbitFrontId = "orbitFront"
+private const val PlanetId = "planet"
+
+private val LabelGap = 4.dp
+private val LabelLineHeight = 17.sp
+private val LabelStyle = TextStyle(
+    color = Color.White,
+    fontSize = 13.sp, // One UI home label size
+    lineHeight = LabelLineHeight,
+    shadow = Shadow(color = Color.Black.copy(alpha = 0.6f), offset = Offset(0f, 1f), blurRadius = 4f),
+)

@@ -1,0 +1,14 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="app_name" translatable="false">Home Base</string>
+    <string name="widget_slot">Widget slot</string>
+    <string name="widget_page">Widget page</string>
+    <string name="menu_app_info">App info</string>
+    <string name="menu_replace">Replace app</string>
+    <string name="menu_add_next">Add an app next to this</string>
+    <string name="menu_remove">Remove from ring</string>
+    <string name="menu_uninstall">Uninstall</string>
+    <string name="picker_replace">Replace with</string>
+    <string name="picker_add">Add to ring</string>
+    <string name="cant_open_app">Can\'t open %1$s</string>
+</resources>

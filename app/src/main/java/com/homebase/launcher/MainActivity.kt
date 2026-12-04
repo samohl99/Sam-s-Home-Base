@@ -1,0 +1,77 @@
+package com.homebase.launcher
+
+import android.app.WallpaperColors
+import android.app.WallpaperManager
+import android.content.Intent
+import android.graphics.Color
+import android.os.Bundle
+import android.os.Handler
+import android.os.Looper
+import androidx.activity.ComponentActivity
+import androidx.activity.SystemBarStyle
+import androidx.activity.addCallback
+import androidx.activity.compose.setContent
+import androidx.activity.enableEdgeToEdge
+import androidx.compose.foundation.isSystemInDarkTheme
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.dynamicDarkColorScheme
+import androidx.compose.material3.dynamicLightColorScheme
+import androidx.compose.ui.platform.LocalContext
+import androidx.core.view.WindowCompat
+import androidx.lifecycle.viewmodel.compose.viewModel
+import com.homebase.launcher.ui.HomeScreen
+import kotlinx.coroutines.flow.MutableSharedFlow
+
+class MainActivity : ComponentActivity() {
+
+    private val homePresses = MutableSharedFlow<Unit>(extraBufferCapacity = 1)
+    private val wallpaperManager by lazy { WallpaperManager.getInstance(this) }
+    private val wallpaperColorsListener = WallpaperManager.OnColorsChangedListener { colors, which ->
+        if (which and WallpaperManager.FLAG_SYSTEM != 0) applySystemBarIcons(colors)
+    }
+
+    override fun onCreate(savedInstanceState: Bundle?) {
+        super.onCreate(savedInstanceState)
+        enableEdgeToEdge(
+            statusBarStyle = SystemBarStyle.dark(Color.TRANSPARENT),
+            navigationBarStyle = SystemBarStyle.dark(Color.TRANSPARENT),
+        )
+        applySystemBarIcons(wallpaperManager.getWallpaperColors(WallpaperManager.FLAG_SYSTEM))
+        wallpaperManager.addOnColorsChangedListener(wallpaperColorsListener, Handler(Looper.getMainLooper()))
+
+        // Back does nothing on the home screen.
+        onBackPressedDispatcher.addCallback(this) { }
+
+        setContent {
+            val context = LocalContext.current
+            val colors = if (isSystemInDarkTheme()) dynamicDarkColorScheme(context) else dynamicLightColorScheme(context)
+            MaterialTheme(colorScheme = colors) {
+                HomeScreen(viewModel = viewModel(), homePresses = homePresses)
+            }
+        }
+    }
+
+    override fun onNewIntent(intent: Intent) {
+        super.onNewIntent(intent)
+        // Pressing Home while already on the home screen returns to page 1; coming home from an app doesn't.
+        val isHome = intent.action == Intent.ACTION_MAIN && intent.hasCategory(Intent.CATEGORY_HOME)
+        val broughtToFront = intent.flags and Intent.FLAG_ACTIVITY_BROUGHT_TO_FRONT != 0
+        if (isHome && hasWindowFocus() && !broughtToFront) {
+            homePresses.tryEmit(Unit)
+        }
+    }
+
+    override fun onDestroy() {
+        wallpaperManager.removeOnColorsChangedListener(wallpaperColorsListener)
+        super.onDestroy()
+    }
+
+    /** Dark status-bar icons on light wallpapers, light icons otherwise. */
+    private fun applySystemBarIcons(colors: WallpaperColors?) {
+        val darkIcons = colors != null && colors.colorHints and WallpaperColors.HINT_SUPPORTS_DARK_TEXT != 0
+        WindowCompat.getInsetsController(window, window.decorView).apply {
+            isAppearanceLightStatusBars = darkIcons
+            isAppearanceLightNavigationBars = darkIcons
+        }
+    }
+}
