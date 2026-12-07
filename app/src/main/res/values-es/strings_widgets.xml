@@ -1,0 +1,31 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="widgets_title">Widgets</string>
+    <string name="widgets_search_hint">Buscar</string>
+    <string name="widgets_clear_search">Borrar</string>
+    <string name="widgets_back">Navegar hacia arriba</string>
+    <string name="widgets_close">Cerrar</string>
+    <plurals name="widgets_count">
+        <item quantity="one">%d widget</item>
+        <item quantity="many">%d widgets</item>
+        <item quantity="other">%d widgets</item>
+    </plurals>
+    <string name="widgets_add">Añadir</string>
+    <string name="widgets_selected">Seleccionado</string>
+    <string name="widgets_none">No hay widgets disponibles</string>
+    <string name="widgets_no_results">No se han encontrado resultados</string>
+    <string name="widgets_slot_subtitle">Widgets de una fila para el espacio sobre el anillo</string>
+
+    <string name="widgets_slot_add">Añadir widget</string>
+    <string name="widgets_page_empty">Mantén pulsado un espacio vacío para añadir widgets</string>
+    <string name="widgets_no_room">No hay más espacio en esta pantalla Inicio.</string>
+    <string name="widgets_cant_add">No se ha podido añadir el widget</string>
+    <string name="widgets_cant_load">No se puede cargar el widget</string>
+    <string name="widgets_cant_open_settings">No se han podido abrir los ajustes del widget</string>
+
+    <string name="widgets_menu_options">Opciones del widget</string>
+    <string name="widgets_menu_remove">Eliminar</string>
+    <string name="widgets_menu_settings">Ajustes del widget</string>
+    <string name="widgets_menu_app_info">Información de aplicación</string>
+    <string name="widgets_resize">Cambiar tamaño del widget</string>
+</resources>

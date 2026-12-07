@@ -20,11 +20,13 @@ import androidx.compose.ui.platform.LocalContext
 import androidx.core.view.WindowCompat
 import androidx.lifecycle.viewmodel.compose.viewModel
 import com.homebase.launcher.ui.HomeScreen
+import com.homebase.launcher.widgets.WidgetHostManager
 import kotlinx.coroutines.flow.MutableSharedFlow
 
 class MainActivity : ComponentActivity() {
 
     private val homePresses = MutableSharedFlow<Unit>(extraBufferCapacity = 1)
+    private val widgetHost by lazy { WidgetHostManager.getInstance(this) }
     private val wallpaperManager by lazy { WallpaperManager.getInstance(this) }
     private val wallpaperColorsListener = WallpaperManager.OnColorsChangedListener { colors, which ->
         if (which and WallpaperManager.FLAG_SYSTEM != 0) applySystemBarIcons(colors)
@@ -61,8 +63,33 @@ class MainActivity : ComponentActivity() {
         }
     }
 
+    override fun onStart() {
+        super.onStart()
+        // Widgets update only while the home screen is visible, like One UI Home.
+        widgetHost.startListening()
+    }
+
+    override fun onStop() {
+        widgetHost.stopListening()
+        super.onStop()
+    }
+
+    /**
+     * Results of the widget bind dialog and widgets' setup screens. AppWidgetHost only offers a
+     * request-code API for setup screens (startAppWidgetConfigureActivityForResult), so results
+     * arrive here rather than through the Activity Result API.
+     */
+    @Deprecated("Forwards AppWidgetHost results, which have no Activity Result API equivalent")
+    @Suppress("DEPRECATION")
+    override fun onActivityResult(requestCode: Int, resultCode: Int, data: Intent?) {
+        if (!widgetHost.onActivityResult(this, requestCode, resultCode, data)) {
+            super.onActivityResult(requestCode, resultCode, data)
+        }
+    }
+
     override fun onDestroy() {
         wallpaperManager.removeOnColorsChangedListener(wallpaperColorsListener)
+        widgetHost.releaseViews(this)
         super.onDestroy()
     }
 

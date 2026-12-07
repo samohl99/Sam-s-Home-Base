@@ -1,0 +1,35 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <!-- Widget picker (One UI wording) -->
+    <string name="widgets_title">Widgets</string>
+    <string name="widgets_search_hint">Search</string>
+    <string name="widgets_clear_search">Clear</string>
+    <string name="widgets_back">Navigate up</string>
+    <string name="widgets_close">Close</string>
+    <plurals name="widgets_count">
+        <item quantity="one">%d widget</item>
+        <item quantity="other">%d widgets</item>
+    </plurals>
+    <!-- A widget's size in home screen cells, columns x rows (e.g. "4 x 2"). -->
+    <string name="widgets_size" translatable="false">%1$d x %2$d</string>
+    <string name="widgets_add">Add</string>
+    <string name="widgets_selected">Selected</string>
+    <string name="widgets_none">No widgets available</string>
+    <string name="widgets_no_results">No results found</string>
+    <string name="widgets_slot_subtitle">One-row widgets for the space above the ring</string>
+
+    <!-- Home screen -->
+    <string name="widgets_slot_add">Add widget</string>
+    <string name="widgets_page_empty">Touch and hold an empty space to add widgets</string>
+    <string name="widgets_no_room">No more room on this Home screen.</string>
+    <string name="widgets_cant_add">Couldn\'t add widget</string>
+    <string name="widgets_cant_load">Couldn\'t load widget</string>
+    <string name="widgets_cant_open_settings">Couldn\'t open widget settings</string>
+
+    <!-- Widget long-press menu -->
+    <string name="widgets_menu_options">Widget options</string>
+    <string name="widgets_menu_remove">Remove</string>
+    <string name="widgets_menu_settings">Widget settings</string>
+    <string name="widgets_menu_app_info">App info</string>
+    <string name="widgets_resize">Resize widget</string>
+</resources>

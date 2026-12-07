@@ -1,6 +1,8 @@
 package com.homebase.launcher.ui
 
+import android.appwidget.AppWidgetProviderInfo
 import android.content.pm.ShortcutInfo
+import android.os.UserHandle
 import androidx.compose.runtime.Immutable
 import androidx.compose.ui.geometry.Rect
 import com.homebase.launcher.RingPageUi
@@ -141,6 +143,16 @@ interface HomeActions {
     // ---- Long-press menu and folder extras (owned by ui/popup, ui/folder) ----
 
     // ---- Widget extras (owned by widgets/) ----
+    /**
+     * Adds [provider]'s widget (running in [user]'s profile) to the widget page or page 1's slot at
+     * [spanX] x [spanY] cells: binds it (asking the user once), runs its setup screen if it has one,
+     * and once that's done the widget page or slot places it.
+     */
+    fun widgetAdd(provider: AppWidgetProviderInfo, user: UserHandle, target: WidgetTarget, spanX: Int, spanY: Int) {}
+    /** Frees a widget's id in the widget host, once the widget is off the home screen. */
+    fun widgetDelete(appWidgetId: Int) {}
+    /** Opens a reconfigurable widget's own settings screen. */
+    fun widgetReconfigure(appWidgetId: Int) {}
 
     // ---- Settings and system ----
     fun expandNotifications() {}
