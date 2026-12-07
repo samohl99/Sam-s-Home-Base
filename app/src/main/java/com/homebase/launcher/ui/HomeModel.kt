@@ -139,6 +139,12 @@ interface HomeActions {
     // ---- Apps screen extras (owned by ui/drawer) ----
 
     // ---- Long-press menu and folder extras (owned by ui/popup, ui/folder) ----
+    /** [shortcut]'s icon as a [sizePx] square bitmap, or null. Blocking (binder call): call it off the main thread. */
+    fun shortcutIcon(shortcut: ShortcutInfo, sizePx: Int): androidx.compose.ui.graphics.ImageBitmap? = null
+    /** Whether [app]'s package has home screen widgets (the menu's "Widgets" button). Blocking: call it off the main thread. */
+    fun hasWidgets(app: AppEntry): Boolean = false
+    /** Whether [app] can be uninstalled: not preinstalled, or an updated system app. Blocking: call it off the main thread. */
+    fun canUninstall(app: AppEntry): Boolean = false
 
     // ---- Widget extras (owned by widgets/) ----
 
