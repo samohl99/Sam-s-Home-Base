@@ -48,6 +48,12 @@ class AppHomeActions(
     override fun drawerSetSort(sort: DrawerSort) = viewModel.drawerSetSort(sort)
     override fun drawerMove(ref: String, toIndex: Int) = viewModel.drawerMove(ref, toIndex)
 
+    // ---- App shortcuts and long-press menu (owned by ui/popup) ----
+
+    // ---- Widgets (owned by widgets/) ----
+
+    // ---- Apps screen extras (owned by ui/drawer) ----
+
     // ---- Settings and system ----
     override fun expandNotifications() {
         SystemActions.expandNotifications(context)

@@ -136,6 +136,12 @@ interface HomeActions {
     /** Moves an app or folder to [toIndex] in the custom order. */
     fun drawerMove(ref: String, toIndex: Int) {}
 
+    // ---- Apps screen extras (owned by ui/drawer) ----
+
+    // ---- Long-press menu and folder extras (owned by ui/popup, ui/folder) ----
+
+    // ---- Widget extras (owned by widgets/) ----
+
     // ---- Settings and system ----
     fun expandNotifications() {}
     fun openHomeSettings() {}
