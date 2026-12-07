@@ -1,0 +1,17 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- One UI's thin magnifier: a ring and a short round-capped handle. -->
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    android:width="24dp"
+    android:height="24dp"
+    android:viewportWidth="24"
+    android:viewportHeight="24">
+    <path
+        android:pathData="M10.8,10.8m-6.6,0a6.6,6.6 0,1 1,13.2 0a6.6,6.6 0,1 1,-13.2 0"
+        android:strokeWidth="1.7"
+        android:strokeColor="@android:color/white" />
+    <path
+        android:pathData="M15.6,15.6L20.2,20.2"
+        android:strokeLineCap="round"
+        android:strokeWidth="1.7"
+        android:strokeColor="@android:color/white" />
+</vector>

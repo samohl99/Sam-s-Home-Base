@@ -1,0 +1,11 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Three vertical dots (More options). -->
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    android:width="24dp"
+    android:height="24dp"
+    android:viewportWidth="24"
+    android:viewportHeight="24">
+    <path
+        android:fillColor="@android:color/white"
+        android:pathData="M12,7.7c0.94,0 1.7,-0.76 1.7,-1.7S12.94,4.3 12,4.3S10.3,5.06 10.3,6S11.06,7.7 12,7.7zM12,10.3c-0.94,0 -1.7,0.76 -1.7,1.7s0.76,1.7 1.7,1.7s1.7,-0.76 1.7,-1.7S12.94,10.3 12,10.3zM12,16.3c-0.94,0 -1.7,0.76 -1.7,1.7s0.76,1.7 1.7,1.7s1.7,-0.76 1.7,-1.7S12.94,16.3 12,16.3z" />
+</vector>

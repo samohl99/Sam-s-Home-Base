@@ -170,16 +170,18 @@ internal fun HomeScreenContent(
                 modifier = Modifier
                     .fillMaxSize()
                     .graphicsLayer {
-                        // The home pages fade and sink back as the drawer comes up.
+                        // The home pages sink back and fade as the Apps screen comes up, gone by
+                        // 60 % so they don't show through its apps (One UI).
                         val p = ui.drawer.progress
-                        alpha = 1f - p
-                        scaleX = 1f - 0.06f * p
-                        scaleY = 1f - 0.06f * p
+                        alpha = (1f - p / 0.6f).coerceIn(0f, 1f)
+                        scaleX = 1f - 0.05f * p
+                        scaleY = 1f - 0.05f * p
                     }
                     .windowInsetsPadding(WindowInsets.systemBars),
             )
 
-            if (ui.drawer.isVisible) AppDrawer(model, ui, actions, Modifier.fillMaxSize())
+            // Always composed: it draws nothing while closed and keeps its page for the next opening.
+            AppDrawer(model, ui, actions, Modifier.fillMaxSize())
 
             ui.folder?.let { FolderPopup(it, model, ui, actions) }
             ui.widgetMenu?.let { WidgetMenu(it, model, ui, actions) }
