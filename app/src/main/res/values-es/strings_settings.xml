@@ -1,0 +1,57 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="settings_navigate_up">Navegar hacia arriba</string>
+    <string name="settings_cancel">Cancelar</string>
+    <string name="settings_save">Guardar</string>
+    <string name="settings_done">Hecho</string>
+    <string name="settings_on">Activado</string>
+    <string name="settings_off">Desactivado</string>
+    <string name="settings_search">Buscar</string>
+    <string name="settings_no_results">No se han encontrado resultados</string>
+
+    <string name="settings_default_home_title">Establecer Home Base como pantalla de inicio predeterminada</string>
+    <string name="settings_default_home_summary">Home Base se abrirá al pulsar Inicio o al cerrar una aplicación.</string>
+    <string name="settings_default_home_button">Establecer</string>
+
+    <string name="settings_home_grid">Cuadrícula de la pantalla Inicio</string>
+    <string name="settings_apps_grid">Cuadrícula de la pantalla de aplicaciones</string>
+    <string name="settings_grid_option">Cuadrícula de %1$d por %2$d</string>
+    <string name="settings_grid_preview">Vista previa: %1$s</string>
+
+    <string name="settings_lock_layout">Bloquear diseño de la pantalla Inicio</string>
+    <string name="settings_lock_layout_summary">Evita que los elementos de la pantalla Inicio se eliminen o cambien de posición.</string>
+
+    <string name="settings_hide_apps">Ocultar aplicaciones en las pantallas Inicio y Aplicaciones</string>
+    <string name="settings_hide_apps_title">Ocultar aplicaciones</string>
+    <string name="settings_hidden_apps">Aplicaciones ocultas</string>
+    <string name="settings_hidden_apps_none">No hay aplicaciones ocultas</string>
+    <string name="settings_unhide_app">Mostrar %1$s</string>
+    <string name="settings_loading_apps">Cargando aplicaciones…</string>
+    <plurals name="settings_hidden_count">
+        <item quantity="one">%d aplicación oculta</item>
+        <item quantity="many">%d aplicaciones ocultas</item>
+        <item quantity="other">%d aplicaciones ocultas</item>
+    </plurals>
+
+    <string name="settings_badges">Insignias de iconos de aplicación</string>
+    <string name="settings_badges_number">Mostrar con número</string>
+    <string name="settings_badges_dot">Mostrar sin número</string>
+    <string name="settings_badges_style">Estilo de insignia</string>
+    <string name="settings_badges_need_access">Se necesita acceso a notificaciones</string>
+    <string name="settings_badges_access_summary">Las insignias cuentan tus notificaciones, así que Home Base necesita acceso a las notificaciones para mostrarlas.</string>
+    <string name="settings_access_title">Permitir acceso a notificaciones</string>
+    <string name="settings_access_message">Las insignias de iconos de aplicación muestran cuántas notificaciones tiene cada aplicación. Para contarlas, permite que Home Base acceda a las notificaciones en la siguiente pantalla.</string>
+    <string name="settings_access_go">Ir a Ajustes</string>
+    <string name="settings_access_allow">Permitir</string>
+
+    <string name="settings_swipe_down">Deslizar hacia abajo para panel de notificaciones</string>
+    <string name="settings_swipe_down_summary">Abre el panel de notificaciones deslizando hacia abajo en cualquier parte de la pantalla Inicio.</string>
+
+    <string name="settings_planets">Planetas</string>
+    <string name="settings_planet_page">Planeta de la página %1$d</string>
+    <string name="settings_planet_reset">Restablecer tamaño de los planetas</string>
+
+    <string name="settings_about">Acerca de la pantalla Inicio</string>
+    <string name="settings_version">Versión %1$s</string>
+    <string name="settings_about_summary">Una pantalla Inicio de One UI con aplicaciones en un anillo alrededor de un planeta.</string>
+</resources>

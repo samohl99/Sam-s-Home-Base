@@ -1,0 +1,67 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Home screen settings (One UI wording). The screen title is settings_title in strings.xml. -->
+<resources xmlns:tools="http://schemas.android.com/tools">
+    <string name="settings_navigate_up">Navigate up</string>
+    <string name="settings_cancel">Cancel</string>
+    <string name="settings_save">Save</string>
+    <string name="settings_done">Done</string>
+    <string name="settings_on">On</string>
+    <string name="settings_off">Off</string>
+    <string name="settings_search">Search</string>
+    <string name="settings_no_results">No results found</string>
+
+    <!-- Default home -->
+    <string name="settings_default_home_title">Set Home Base as the default Home screen</string>
+    <string name="settings_default_home_summary">Home Base will open when you press Home or close an app.</string>
+    <string name="settings_default_home_button">Set</string>
+
+    <!-- Grids -->
+    <string name="settings_home_grid">Home screen grid</string>
+    <string name="settings_apps_grid">Apps screen grid</string>
+    <string name="settings_grid_value" translatable="false">%1$dx%2$d</string>
+    <!-- Grid size names, not quantities: no plurals needed. -->
+    <string name="settings_grid_option" tools:ignore="PluralsCandidate">%1$d by %2$d grid</string>
+    <string name="settings_grid_preview">Preview: %1$s</string>
+
+    <!-- Layout -->
+    <string name="settings_lock_layout">Lock Home screen layout</string>
+    <string name="settings_lock_layout_summary">Prevent items on the Home screen from being removed or repositioned.</string>
+
+    <!-- Hidden apps -->
+    <string name="settings_hide_apps">Hide apps on Home and Apps screens</string>
+    <string name="settings_hide_apps_title">Hide apps</string>
+    <string name="settings_hidden_apps">Hidden apps</string>
+    <string name="settings_hidden_apps_none">No hidden apps</string>
+    <string name="settings_unhide_app">Unhide %1$s</string>
+    <string name="settings_loading_apps">Loading apps…</string>
+    <plurals name="settings_hidden_count">
+        <item quantity="one">%d app hidden</item>
+        <item quantity="other">%d apps hidden</item>
+    </plurals>
+
+    <!-- Badges -->
+    <string name="settings_badges">App icon badges</string>
+    <string name="settings_badges_number">Show with number</string>
+    <string name="settings_badges_dot">Show without number</string>
+    <string name="settings_badges_style">Badge style</string>
+    <string name="settings_badges_need_access">Notification access needed</string>
+    <string name="settings_badges_access_summary">Badges count your notifications, so Home Base needs notification access to show them.</string>
+    <string name="settings_access_title">Allow notification access</string>
+    <string name="settings_access_message">App icon badges show how many notifications each app has. To count them, allow Home Base to access notifications on the next screen.</string>
+    <string name="settings_access_go">Go to Settings</string>
+    <string name="settings_access_allow">Allow</string>
+
+    <!-- Swipe down -->
+    <string name="settings_swipe_down">Swipe down for notification panel</string>
+    <string name="settings_swipe_down_summary">Open the notification panel by swiping down anywhere on the Home screen.</string>
+
+    <!-- Planets -->
+    <string name="settings_planets">Planets</string>
+    <string name="settings_planet_page">Planet on page %1$d</string>
+    <string name="settings_planet_reset">Reset planet sizes</string>
+
+    <!-- About -->
+    <string name="settings_about">About Home screen</string>
+    <string name="settings_version">Version %1$s</string>
+    <string name="settings_about_summary">A One UI Home screen with apps on a ring around a planet.</string>
+</resources>
