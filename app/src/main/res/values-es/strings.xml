@@ -1,19 +1,6 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
-    <string name="widget_slot">Espacio para widget</string>
-    <string name="widget_page">Página de widgets</string>
     <string name="cant_open_app">No se puede abrir %1$s</string>
-
-    <string name="menu_app_info">Información de aplicación</string>
-    <string name="menu_replace">Reemplazar aplicación</string>
-    <string name="menu_add_next">Añadir una aplicación al lado</string>
-    <string name="menu_remove">Eliminar</string>
-    <string name="menu_uninstall">Desinstalar</string>
-    <string name="menu_add_to_home">Añadir a Inicio</string>
-
-    <string name="picker_replace">Reemplazar por</string>
-    <string name="picker_add">Añadir al anillo</string>
-    <string name="picker_add_to_folder">Añadir aplicaciones</string>
 
     <string name="dock_add_app">Añadir aplicación al dock</string>
 

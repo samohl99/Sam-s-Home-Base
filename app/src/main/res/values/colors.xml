@@ -1,4 +1,6 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
     <color name="ic_launcher_background">#FF0B1330</color>
+    <!-- Home screen settings background (One UI's light grey; black in dark mode, see values-night). -->
+    <color name="settings_background">#FFF6F6F6</color>
 </resources>

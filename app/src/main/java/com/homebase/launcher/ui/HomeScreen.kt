@@ -105,6 +105,7 @@ fun HomeScreen(viewModel: HomeViewModel, homePresses: Flow<Unit>) {
         ui.popup = null
         ui.widgetMenu = null
         ui.folder = null
+        ui.sheet = null
     }
 
     BackHandler(enabled = ui.hasOverlay || ui.drawer.isOpen || ui.editMode) { ui.closeTop(scope) }

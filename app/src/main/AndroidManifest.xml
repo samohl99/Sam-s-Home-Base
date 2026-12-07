@@ -16,6 +16,10 @@
             <action android:name="android.appwidget.action.APPWIDGET_UPDATE" />
         </intent>
         <package android:name="com.samsung.android.themestore" />
+        <!-- The Apps screen hides its mic when no speech recogniser is installed. -->
+        <intent>
+            <action android:name="android.speech.action.RECOGNIZE_SPEECH" />
+        </intent>
     </queries>
 
     <application

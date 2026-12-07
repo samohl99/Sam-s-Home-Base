@@ -126,6 +126,10 @@ object DrawerIntents {
         .putExtra(RecognizerIntent.EXTRA_LANGUAGE_MODEL, RecognizerIntent.LANGUAGE_MODEL_WEB_SEARCH)
         .putExtra(RecognizerIntent.EXTRA_MAX_RESULTS, 1)
 
+    /** Whether something can answer [voiceSearch] (visible thanks to the manifest's <queries>). */
+    fun canSearchByVoice(context: Context): Boolean =
+        context.packageManager.queryIntentActivities(voiceSearch(), 0).isNotEmpty()
+
     /** The recognised text of a [voiceSearch] result, if any. */
     fun voiceResult(data: Intent?): String? =
         data?.getStringArrayListExtra(RecognizerIntent.EXTRA_RESULTS)?.firstOrNull()?.trim()?.takeIf { it.isNotEmpty() }

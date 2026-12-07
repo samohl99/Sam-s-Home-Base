@@ -170,6 +170,8 @@ internal fun AppsScreen(
 
     // Registered once for the home screen's lifetime, not at every opening.
     val blur = rememberCrossWindowBlurEnabled()
+    // The mic shows only when a speech recogniser is installed (checked again when apps change).
+    val voiceAvailable = remember(model.apps) { DrawerIntents.canSearchByVoice(context) }
 
     // A drop is shown right away; the model follows a moment later.
     LaunchedEffect(model.drawer) { state.pendingOrder = null }
@@ -355,7 +357,7 @@ internal fun AppsScreen(
             focusRequester = focusRequester,
             onOpenSearch = state::openSearch,
             onCloseSearch = ::closeSearch,
-            onVoice = {
+            onVoice = if (!voiceAvailable) null else ({
                 try {
                     state.voicePending = true
                     voice.launch(DrawerIntents.voiceSearch())
@@ -363,7 +365,7 @@ internal fun AppsScreen(
                     state.voicePending = false
                     Toast.makeText(context, R.string.drawer_voice_unavailable, Toast.LENGTH_SHORT).show()
                 }
-            },
+            }),
             onMore = {
                 haptics.performHapticFeedback(HapticFeedbackType.ContextClick)
                 state.menu = DrawerMenuPage.MAIN

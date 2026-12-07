@@ -19,9 +19,12 @@ import androidx.compose.material3.dynamicLightColorScheme
 import androidx.compose.ui.platform.LocalContext
 import androidx.core.view.WindowCompat
 import androidx.lifecycle.viewmodel.compose.viewModel
+import com.homebase.launcher.badges.BadgeAccess
 import com.homebase.launcher.ui.HomeScreen
 import com.homebase.launcher.widgets.WidgetHostManager
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.MutableSharedFlow
+import kotlinx.coroutines.launch
 
 class MainActivity : ComponentActivity() {
 
@@ -67,6 +70,14 @@ class MainActivity : ComponentActivity() {
         super.onStart()
         // Widgets update only while the home screen is visible, like One UI Home.
         widgetHost.startListening()
+    }
+
+    override fun onResume() {
+        super.onResume()
+        // Android sometimes unbinds notification listeners (after an update, for example); ask for
+        // the badge listener back whenever the home screen shows.
+        val app = applicationContext
+        LauncherGraph.get(app).scope.launch(Dispatchers.IO) { BadgeAccess.rebindIfNeeded(app) }
     }
 
     override fun onStop() {

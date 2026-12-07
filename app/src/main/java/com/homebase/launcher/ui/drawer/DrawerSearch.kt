@@ -109,7 +109,8 @@ internal fun DrawerSearchBar(
     focusRequester: FocusRequester,
     onOpenSearch: () -> Unit,
     onCloseSearch: () -> Unit,
-    onVoice: () -> Unit,
+    /** Null hides the mic (no speech recogniser installed). */
+    onVoice: (() -> Unit)?,
     onMore: () -> Unit,
     onSubmit: () -> Unit,
     modifier: Modifier = Modifier,
@@ -145,7 +146,7 @@ internal fun DrawerSearchBar(
                     maxLines = 1,
                 )
             }
-            BarButton(R.drawable.ic_drawer_mic, R.string.drawer_voice_search, onVoice)
+            if (onVoice != null) BarButton(R.drawable.ic_drawer_mic, R.string.drawer_voice_search, onVoice)
             BarButton(R.drawable.ic_drawer_more, R.string.drawer_more_options, onMore)
             Spacer(Modifier.width(4.dp))
         } else {
@@ -173,7 +174,7 @@ internal fun DrawerSearchBar(
                 },
             )
             if (empty) {
-                BarButton(R.drawable.ic_drawer_mic, R.string.drawer_voice_search, onVoice)
+                if (onVoice != null) BarButton(R.drawable.ic_drawer_mic, R.string.drawer_voice_search, onVoice)
             } else {
                 BarButton(R.drawable.ic_drawer_clear, R.string.drawer_search_clear, { query.clearText() }, iconAlpha = 0.6f)
             }

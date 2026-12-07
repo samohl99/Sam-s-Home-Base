@@ -1,6 +1,8 @@
 package com.homebase.launcher.ui.drawer
 
 import android.app.Activity
+import android.content.pm.ActivityInfo
+import android.content.pm.ResolveInfo
 import android.content.Intent
 import android.speech.RecognizerIntent
 import androidx.activity.ComponentActivity
@@ -50,6 +52,7 @@ import org.junit.Rule
 import org.junit.Test
 import org.junit.runner.RunWith
 import org.robolectric.RobolectricTestRunner
+import org.robolectric.RuntimeEnvironment
 import org.robolectric.Shadows.shadowOf
 import org.robolectric.annotation.Config
 import org.robolectric.annotation.GraphicsMode
@@ -74,7 +77,9 @@ class AppDrawerTest {
     private lateinit var scope: CoroutineScope
     private lateinit var state: AppsScreenState
 
-    private fun showDrawer(model: HomeModel = Fixtures.model(), open: Boolean = true) {
+    private fun showDrawer(model: HomeModel = Fixtures.model(), open: Boolean = true, voice: Boolean = true) {
+        // A speech recogniser, so the search pill shows its mic.
+        if (voice) addRecogniser()
         compose.setContent {
             scope = rememberCoroutineScope()
             state = remember { AppsScreenState() }
@@ -86,6 +91,13 @@ class AppDrawerTest {
             compose.runOnUiThread { ui.drawer.open(scope) }
         }
         compose.waitForIdle()
+    }
+
+    private fun addRecogniser() {
+        val recogniser = ResolveInfo().apply {
+            activityInfo = ActivityInfo().apply { packageName = "test.voice"; name = "test.voice.Recognize" }
+        }
+        shadowOf(RuntimeEnvironment.getApplication().packageManager).addResolveInfoForIntent(DrawerIntents.voiceSearch(), recogniser)
     }
 
     /** A spot on the page grid with no app on it (between rows 1 and 2), in root px. */
@@ -308,6 +320,13 @@ class AppDrawerTest {
         assertTrue(state.searching)
         assertEquals("b12", state.query.text.toString())
         compose.onNodeWithContentDescription("B12").assertIsDisplayed()
+    }
+
+    @Test
+    fun noSpeechRecogniser_hidesTheMic() {
+        showDrawer(voice = false)
+        compose.onNodeWithContentDescription("Voice search").assertDoesNotExist()
+        compose.onNodeWithContentDescription("More options").assertExists()
     }
 
     @Test
