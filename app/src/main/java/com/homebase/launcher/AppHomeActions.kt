@@ -1,11 +1,16 @@
 package com.homebase.launcher
 
+import android.appwidget.AppWidgetProviderInfo
 import android.content.Context
+import android.os.UserHandle
 import android.view.View
 import androidx.compose.ui.geometry.Rect
 import com.homebase.launcher.data.AppEntry
 import com.homebase.launcher.data.DrawerSort
 import com.homebase.launcher.ui.HomeActions
+import com.homebase.launcher.ui.WidgetTarget
+import com.homebase.launcher.widgets.WidgetHostManager
+import com.homebase.launcher.widgets.findActivity
 
 /** The app's [HomeActions]: layout changes go to [HomeViewModel], the rest to the system. */
 class AppHomeActions(
@@ -77,6 +82,14 @@ class AppHomeActions(
     override fun canUninstall(app: AppEntry) = shortcutRepo.canUninstall(app.packageName, app.user)
 
     // ---- Widgets (owned by widgets/) ----
+    private val widgets get() = WidgetHostManager.getInstance(context)
+    override fun widgetAdd(provider: AppWidgetProviderInfo, user: UserHandle, target: WidgetTarget, spanX: Int, spanY: Int) {
+        context.findActivity()?.let { widgets.startAdd(it, provider, user, target, spanX, spanY) }
+    }
+    override fun widgetDelete(appWidgetId: Int) = widgets.deleteWidgetId(appWidgetId)
+    override fun widgetReconfigure(appWidgetId: Int) {
+        context.findActivity()?.let { widgets.startReconfigure(it, appWidgetId) }
+    }
 
     // ---- Apps screen extras (owned by ui/drawer) ----
     override fun drawerCleanUpPages() {

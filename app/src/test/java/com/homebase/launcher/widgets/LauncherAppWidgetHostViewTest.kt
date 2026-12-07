@@ -1,0 +1,138 @@
+package com.homebase.launcher.widgets
+
+import android.app.Activity
+import android.os.Looper
+import android.os.SystemClock
+import android.view.MotionEvent
+import android.view.View
+import android.view.ViewConfiguration
+import android.view.ViewGroup.LayoutParams.MATCH_PARENT
+import android.widget.ArrayAdapter
+import android.widget.Button
+import android.widget.FrameLayout
+import android.widget.LinearLayout
+import android.widget.ListView
+import android.widget.TextView
+import java.time.Duration
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
+import org.junit.Assert.assertTrue
+import org.junit.Before
+import org.junit.Test
+import org.junit.runner.RunWith
+import org.robolectric.Robolectric
+import org.robolectric.RobolectricTestRunner
+import org.robolectric.Shadows.shadowOf
+import org.robolectric.annotation.Config
+
+/** The hosted widget view's own long press (Launcher3's CheckLongPressHelper) and list detection. */
+@RunWith(RobolectricTestRunner::class)
+@Config(sdk = [36])
+class LauncherAppWidgetHostViewTest {
+
+    private lateinit var activity: Activity
+    private lateinit var view: LauncherAppWidgetHostView
+    private lateinit var button: Button
+    private var longPresses = 0
+    private var clicks = 0
+    private var downTime = 0L
+
+    private val timeout = ViewConfiguration.getLongPressTimeout().toLong()
+
+    @Before
+    fun setUp() {
+        activity = Robolectric.buildActivity(Activity::class.java).setup().get()
+        view = LauncherAppWidgetHostView(activity)
+        button = Button(activity).apply {
+            text = "Play"
+            setOnClickListener { clicks++ }
+        }
+        view.addView(button, FrameLayout.LayoutParams(MATCH_PARENT, MATCH_PARENT))
+        view.onLongPress = { longPresses++ }
+        activity.setContentView(view, FrameLayout.LayoutParams(600, 400))
+        shadowOf(Looper.getMainLooper()).idle()
+    }
+
+    private fun touch(action: Int, x: Float = 100f, y: Float = 100f) {
+        if (action == MotionEvent.ACTION_DOWN) downTime = SystemClock.uptimeMillis()
+        val event = MotionEvent.obtain(downTime, SystemClock.uptimeMillis(), action, x, y, 0)
+        view.dispatchTouchEvent(event)
+        event.recycle()
+    }
+
+    private fun exactly(px: Int) = View.MeasureSpec.makeMeasureSpec(px, View.MeasureSpec.EXACTLY)
+
+    private fun holdFor(ms: Long) = shadowOf(Looper.getMainLooper()).idleFor(Duration.ofMillis(ms))
+
+    @Test
+    fun holdingFiresTheLongPressAndTheWidgetGetsNoClick() {
+        touch(MotionEvent.ACTION_DOWN)
+        holdFor(timeout + 50)
+        assertEquals(1, longPresses)
+        touch(MotionEvent.ACTION_UP)
+        holdFor(50)
+        assertEquals(0, clicks)
+    }
+
+    @Test
+    fun aTapIsAClickNotALongPress() {
+        touch(MotionEvent.ACTION_DOWN)
+        holdFor(80)
+        touch(MotionEvent.ACTION_UP)
+        holdFor(timeout + 50)
+        assertEquals(0, longPresses)
+        assertEquals(1, clicks)
+    }
+
+    @Test
+    fun movingPastTouchSlopCancelsTheLongPress() {
+        val slop = ViewConfiguration.get(activity).scaledTouchSlop
+        touch(MotionEvent.ACTION_DOWN)
+        touch(MotionEvent.ACTION_MOVE, y = 100f + slop + 4)
+        holdFor(timeout + 50)
+        assertEquals(0, longPresses)
+    }
+
+    @Test
+    fun aSmallWobbleStillCountsAsHolding() {
+        touch(MotionEvent.ACTION_DOWN)
+        touch(MotionEvent.ACTION_MOVE, x = 102f, y = 101f)
+        holdFor(timeout + 50)
+        assertEquals(1, longPresses)
+    }
+
+    @Test
+    fun aCancelledTouchCancelsTheLongPress() {
+        touch(MotionEvent.ACTION_DOWN)
+        touch(MotionEvent.ACTION_CANCEL)
+        holdFor(timeout + 50)
+        assertEquals(0, longPresses)
+    }
+
+    @Test
+    fun emptyWidgetAreasStillDetectTheLongPress() {
+        // No child takes the touch: the view itself keeps it until release.
+        view.removeAllViews()
+        view.addView(TextView(activity).apply { text = "18°" })
+        shadowOf(Looper.getMainLooper()).idle()
+        touch(MotionEvent.ACTION_DOWN)
+        holdFor(timeout + 50)
+        assertEquals(1, longPresses)
+    }
+
+    @Test
+    fun aWidgetWithAListIsScrollable() {
+        assertFalse(view.isScrollable)
+        view.removeAllViews()
+        view.addView(
+            LinearLayout(activity).apply {
+                orientation = LinearLayout.VERTICAL
+                addView(TextView(activity).apply { text = "Recordatorios" })
+                addView(ListView(activity).apply { adapter = ArrayAdapter(activity, android.R.layout.simple_list_item_1, List(20) { "Tarea $it" }) })
+            },
+        )
+        view.measure(exactly(600), exactly(400))
+        view.layout(0, 0, 600, 400)
+        assertTrue(view.isScrollable)
+    }
+}
