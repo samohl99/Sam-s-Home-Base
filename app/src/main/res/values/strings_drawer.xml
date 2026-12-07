@@ -1,0 +1,28 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Apps screen (app drawer), One UI wording. -->
+<resources>
+    <string name="drawer_apps_screen">Apps screen</string>
+    <string name="drawer_page">Page %1$d of %2$d</string>
+    <string name="drawer_loading">Loading apps</string>
+
+    <!-- Search bar at the bottom -->
+    <string name="drawer_search_hint">Search</string>
+    <string name="drawer_voice_search">Voice search</string>
+    <string name="drawer_voice_unavailable">Voice search isn\'t available</string>
+    <string name="drawer_more_options">More options</string>
+    <string name="drawer_search_back">Back</string>
+    <string name="drawer_search_clear">Clear</string>
+    <string name="drawer_search_apps">Apps</string>
+    <string name="drawer_search_no_results">No results found</string>
+    <string name="drawer_search_play_store">Search Play Store</string>
+
+    <!-- More options menu -->
+    <string name="drawer_sort">Sort</string>
+    <string name="drawer_sort_custom">Custom order</string>
+    <string name="drawer_sort_alphabetical">Alphabetical order</string>
+    <string name="drawer_clean_up_pages">Clean up pages</string>
+    <string name="drawer_settings">Settings</string>
+
+    <!-- Name of the folder made by dropping an app onto another app -->
+    <string name="drawer_new_folder">Folder</string>
+</resources>

@@ -137,6 +137,13 @@ interface HomeActions {
     fun drawerMove(ref: String, toIndex: Int) {}
 
     // ---- Apps screen extras (owned by ui/drawer) ----
+    /**
+     * "Clean up pages" in the apps screen's menu: closes the gaps in the custom order, so every
+     * page is filled before the next one starts.
+     */
+    fun drawerCleanUpPages() {}
+    /** Opens the app store's search for [query] (the apps screen's search found no app). */
+    fun drawerSearchStore(query: String) {}
 
     // ---- Long-press menu and folder extras (owned by ui/popup, ui/folder) ----
 

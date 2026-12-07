@@ -1,0 +1,11 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Check mark next to the chosen sort order. -->
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    android:width="24dp"
+    android:height="24dp"
+    android:viewportWidth="24"
+    android:viewportHeight="24">
+    <path
+        android:fillColor="@android:color/white"
+        android:pathData="M9.2,17.4c-0.2,0 -0.41,-0.08 -0.57,-0.23l-4.4,-4.4c-0.31,-0.31 -0.31,-0.82 0,-1.13s0.82,-0.31 1.13,0l3.84,3.84l9.04,-9.04c0.31,-0.31 0.82,-0.31 1.13,0s0.31,0.82 0,1.13l-9.6,9.6C9.61,17.32 9.41,17.4 9.2,17.4z" />
+</vector>

@@ -1,0 +1,24 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="drawer_apps_screen">Pantalla Aplicaciones</string>
+    <string name="drawer_page">Página %1$d de %2$d</string>
+    <string name="drawer_loading">Cargando aplicaciones</string>
+
+    <string name="drawer_search_hint">Buscar</string>
+    <string name="drawer_voice_search">Búsqueda por voz</string>
+    <string name="drawer_voice_unavailable">La búsqueda por voz no está disponible</string>
+    <string name="drawer_more_options">Más opciones</string>
+    <string name="drawer_search_back">Atrás</string>
+    <string name="drawer_search_clear">Borrar</string>
+    <string name="drawer_search_apps">Aplicaciones</string>
+    <string name="drawer_search_no_results">No se han encontrado resultados</string>
+    <string name="drawer_search_play_store">Buscar en Play Store</string>
+
+    <string name="drawer_sort">Ordenar</string>
+    <string name="drawer_sort_custom">Orden personalizado</string>
+    <string name="drawer_sort_alphabetical">Orden alfabético</string>
+    <string name="drawer_clean_up_pages">Ordenar páginas</string>
+    <string name="drawer_settings">Ajustes</string>
+
+    <string name="drawer_new_folder">Carpeta</string>
+</resources>

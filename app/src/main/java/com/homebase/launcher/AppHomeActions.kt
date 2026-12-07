@@ -53,6 +53,13 @@ class AppHomeActions(
     // ---- Widgets (owned by widgets/) ----
 
     // ---- Apps screen extras (owned by ui/drawer) ----
+    override fun drawerCleanUpPages() {
+        // The custom order is a gap-free list, so cleaning up means writing out the order as
+        // shown (dropping uninstalled apps' leftovers). Moving the first item to the front does that.
+        viewModel.model.value.drawer.firstOrNull()?.let { viewModel.drawerMove(it.id, 0) }
+    }
+    override fun drawerSearchStore(query: String) =
+        com.homebase.launcher.ui.drawer.DrawerIntents.searchStore(context, query)
 
     // ---- Settings and system ----
     override fun expandNotifications() {
