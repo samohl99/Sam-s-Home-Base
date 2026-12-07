@@ -10,10 +10,13 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.geometry.Rect
+import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.hapticfeedback.HapticFeedback
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.input.pointer.PointerEventPass
 import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.layout.LayoutCoordinates
 import com.homebase.launcher.ui.DrawerItem
 import com.homebase.launcher.ui.HomeActions
 import com.homebase.launcher.ui.HomeUiState
@@ -48,6 +51,8 @@ internal class DrawerDragController(
     var haptics: HapticFeedback? = null
     /** Called with the order to show until the model catches up with a drop. */
     var onCommitted: (List<String>) -> Unit = {}
+    /** The pages' coordinates, for telling the home screen where the dragged app is. */
+    var pagesCoordinates: LayoutCoordinates? = null
 
     // ---- Drag state (read by the pages and the drag shadow) ----
 
@@ -72,11 +77,16 @@ internal class DrawerDragController(
 
     val isDragging: Boolean get() = dragged != null
 
+    /** The home screen draws the dragged app (over its "Add to Home" bar), not the pages. */
+    val shadowOnHome: Boolean get() = dragged is DrawerItem.App && ui.dnd.drawerApp != null
+
     private var fromIndex = -1
     private var pendingIndex = -1
     private var reorderJob: Job? = null
     private var edgeJob: Job? = null
     private var edgeDirection = 0
+    /** The app is held over "Add to Home": nothing here makes room for it. */
+    private var overAddToHome = false
 
     /** [list] as it shows now: with the dragged item taken out and put back at [targetIndex]. */
     fun display(list: List<DrawerItem>): List<DrawerItem> {
@@ -113,6 +123,8 @@ internal class DrawerDragController(
         grabOffset = down - g.iconTopLeft(index - pager.currentPage * g.perPage)
         position = p
         dragged = item
+        // An app can also be taken to the home screen ("Add to Home" at the top).
+        ui.dnd.drawerDragStarted((item as? DrawerItem.App)?.app)
         return true
     }
 
@@ -120,6 +132,16 @@ internal class DrawerDragController(
         val item = dragged ?: return
         val g = grid ?: return
         position = p
+        // Held over "Add to Home" long enough, the home screen has taken the app over.
+        if (ui.dnd.isActive) return reset()
+        val icon = Rect(toWindow(p - grabOffset), Size(g.iconSize.toFloat(), g.iconSize.toFloat()))
+        overAddToHome = ui.dnd.drawerDragMoved(toWindow(p), icon)
+        if (overAddToHome) {
+            cancelReorder()
+            folderTargetId = null
+            updateEdge(Offset(g.width / 2f, p.y), g)
+            return
+        }
         updateEdge(p, g)
         if (pager.isScrollInProgress) return
         val slot = g.slotAt(p)
@@ -150,6 +172,8 @@ internal class DrawerDragController(
     /** The finger lifted: move the item, or make or fill a folder. */
     fun drop() {
         val item = dragged ?: return
+        // Let go over "Add to Home" before it took the app: nothing moves.
+        if (overAddToHome) return reset()
         val target = folderTargetId?.let { id -> items.firstOrNull { it.id == id } }
         val to = if (pendingIndex >= 0) pendingIndex else targetIndex
         val ids = items.map { it.id }
@@ -181,6 +205,8 @@ internal class DrawerDragController(
     }
 
     private fun reset() {
+        if (dragged != null) ui.dnd.drawerDragEnded()
+        overAddToHome = false
         cancelReorder()
         edgeJob?.cancel()
         edgeJob = null
@@ -190,6 +216,8 @@ internal class DrawerDragController(
         targetIndex = -1
         fromIndex = -1
     }
+
+    private fun toWindow(p: Offset): Offset = pagesCoordinates?.takeIf { it.isAttached }?.localToWindow(p) ?: p
 
     private fun updateEdge(p: Offset, g: DrawerGrid) {
         val direction = when {
@@ -265,6 +293,8 @@ internal fun Modifier.drawerReorderGesture(controller: DrawerDragController): Mo
             if (dragging) {
                 controller.move(change.position)
                 event.changes.forEach { it.consume() }
+                // The home screen took the app over ("Add to Home"): the rest of the touch is its.
+                if (!controller.isDragging) return@awaitEachGesture
             }
         }
         if (dragging) controller.cancel()

@@ -13,6 +13,8 @@ import com.homebase.launcher.data.Folder
 import com.homebase.launcher.data.GridItem
 import com.homebase.launcher.data.HomeLayout
 import com.homebase.launcher.data.HomeSettings
+import com.homebase.launcher.ui.dnd.DropSpot
+import com.homebase.launcher.ui.dnd.MoveResult
 
 /** A folder with its installed apps resolved, in folder order. */
 @Immutable
@@ -166,6 +168,13 @@ interface HomeActions {
     fun widgetDelete(appWidgetId: Int) {}
     /** Opens a reconfigurable widget's own settings screen. */
     fun widgetReconfigure(appWidgetId: Int) {}
+
+    // ---- Drag and drop (owned by ui/dnd) ----
+    /**
+     * Moves [ref] (an app key, folder id or widget ref) from [from] to [to] in one step, saved so
+     * it's never lost or doubled. Apps from the Apps screen (or its folders) are added, not moved.
+     */
+    fun moveItem(ref: String, from: ItemSource, to: DropSpot): MoveResult = MoveResult.REFUSED
 
     // ---- Settings and system ----
     fun expandNotifications() {}

@@ -57,6 +57,7 @@ import androidx.compose.ui.input.pointer.PointerEventPass
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.input.pointer.positionChange
 import androidx.compose.ui.input.pointer.util.VelocityTracker
+import androidx.compose.ui.layout.onGloballyPositioned
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalFocusManager
@@ -77,6 +78,7 @@ import com.homebase.launcher.ui.HomeModel
 import com.homebase.launcher.ui.HomeUiState
 import com.homebase.launcher.ui.ItemSource
 import com.homebase.launcher.ui.components.HomeDimens
+import com.homebase.launcher.ui.dnd.DragItem
 import com.homebase.launcher.ui.home.PageIndicator
 import kotlin.math.abs
 
@@ -302,10 +304,15 @@ internal fun AppsScreen(
                         },
                         badgeStyle = model.settings.badgeStyle,
                         onAppClick = { app, bounds -> actions.launch(app, bounds) },
-                        onAppLongClick = { app, bounds -> ui.popup = AppPopupRequest(app, bounds, ItemSource.Drawer) },
+                        onAppLongClick = { app, bounds ->
+                            ui.popup = AppPopupRequest(app, bounds, ItemSource.Drawer)
+                            // Not rearranging (alphabetical order): moving takes the app to the home screen.
+                            if (!dragAllowed) ui.dnd.arm(DragItem.App(app), ItemSource.Drawer, bounds)
+                        },
                         onFolderClick = { folder, bounds -> ui.folder = FolderRequest(folder.id, bounds, ItemSource.Drawer) },
                         modifier = Modifier
                             .fillMaxSize()
+                            .onGloballyPositioned { drag.pagesCoordinates = it }
                             .drawerReorderGesture(drag),
                     )
                     DragShadow(drag)
@@ -341,7 +348,10 @@ internal fun AppsScreen(
                 badgeFor = model::badgeFor,
                 badgeStyle = model.settings.badgeStyle,
                 onLaunch = { app, bounds -> actions.launch(app, bounds) },
-                onLongPress = { app, bounds -> ui.popup = AppPopupRequest(app, bounds, ItemSource.Drawer) },
+                onLongPress = { app, bounds ->
+                    ui.popup = AppPopupRequest(app, bounds, ItemSource.Drawer)
+                    ui.dnd.arm(DragItem.App(app), ItemSource.Drawer, bounds)
+                },
                 onSearchStore = actions::drawerSearchStore,
                 modifier = Modifier
                     .fillMaxSize()

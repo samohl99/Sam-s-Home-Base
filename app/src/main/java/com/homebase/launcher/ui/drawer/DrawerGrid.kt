@@ -195,6 +195,8 @@ private fun BoxScope.FolderTargetHighlight(grid: DrawerGrid) {
 @Composable
 internal fun DragShadow(drag: DrawerDragController) {
     val item = drag.dragged ?: return
+    // While "Add to Home" shows, the home screen draws the app, above that bar.
+    if (drag.shadowOnHome) return
     val shape = RoundedCornerShape(30)
     Box(
         Modifier

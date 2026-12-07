@@ -1,0 +1,7 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <!-- Arrastrar y soltar en la pantalla Inicio (Eliminar, Desinstalar y Añadir a Inicio usan los textos popup_) -->
+    <string name="dnd_layout_locked">El diseño de la pantalla Inicio está bloqueado.</string>
+    <string name="dnd_no_room_ring">No hay espacio en este anillo.</string>
+    <string name="dnd_ring_apps_only">En el anillo solo puede haber aplicaciones.</string>
+</resources>

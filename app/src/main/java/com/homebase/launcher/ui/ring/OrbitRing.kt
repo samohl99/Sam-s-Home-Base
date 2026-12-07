@@ -16,6 +16,7 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableIntStateOf
@@ -65,7 +66,9 @@ import com.homebase.launcher.data.AppEntry
 import com.homebase.launcher.data.BadgeStyle
 import com.homebase.launcher.ui.components.IconBadge
 import com.homebase.launcher.ui.gestures.LocalTouchClaims
+import kotlin.math.PI
 import kotlin.math.abs
+import kotlin.math.cos
 import kotlin.math.floor
 import kotlin.math.roundToInt
 
@@ -88,6 +91,8 @@ fun OrbitRing(
     modifier: Modifier = Modifier,
     badgeFor: (AppEntry) -> Int = { 0 },
     badgeStyle: BadgeStyle = BadgeStyle.NUMBER,
+    dragPreview: RingDragPreview? = null,
+    probe: RingProbe? = null,
 ) {
     val scope = rememberCoroutineScope()
     val claims = LocalTouchClaims.current
@@ -127,9 +132,28 @@ fun OrbitRing(
         state.release(scope, velocity, currentApps.size) { front -> currentFrontChanged(front) }
     }
 
+    // ---- Drag and drop: apps glide apart to show where a dragged app would go ----
+    val keys = remember(apps) { apps.map { it.key } }
+    val drag = remember { RingDragAnimation() }
+    // The front is read only while something is dragged here (the ring can't spin then).
+    val front = if (dragPreview != null) state.frontIndex(keys.size) else 0
+    val targets = remember(dragPreview, keys, front) { dragPreview?.let { RingDragTargets.of(keys, front, it) } }
+    if (probe != null) {
+        probe.keys = keys
+        probe.gapTurn = targets?.gapTurn
+        probe.position = { state.position }
+    }
+    LaunchedEffect(targets, keys) { drag.animate(targets, keys, state.position) }
+    val liftedKey = dragPreview?.liftedKey
+
+    fun turnOf(index: Int): Float? = if (drag.active) keys.getOrNull(index)?.let { drag.turns[it]?.value } else null
+
     Layout(
         modifier = modifier
-            .onGloballyPositioned { holder.windowOffset = it.positionInWindow() }
+            .onGloballyPositioned {
+                holder.windowOffset = it.positionInWindow()
+                probe?.coordinates = it
+            }
             .pointerInput(state) {
                 awaitEachGesture {
                     val down = awaitFirstDown(requireUnconsumed = false)
@@ -186,6 +210,7 @@ fun OrbitRing(
                 OrbitArc(holder, config, back = false, Modifier.layoutId(OrbitFrontId))
             }
             Planet(config, Modifier.fillMaxSize().layoutId(PlanetId))
+            if (dragPreview?.gap != null) GapMarker(iconMaxDp, Modifier.layoutId(GapId))
             apps.forEachIndexed { index, app ->
                 key(app.key) {
                     RingItem(
@@ -195,7 +220,12 @@ fun OrbitRing(
                         pressed = pressed == index,
                         badge = badgeFor(app),
                         badgeStyle = badgeStyle,
-                        labelAlpha = { holder.geometry?.let { g -> g.labelAlpha(g.depth(index, state.position)) } ?: 1f },
+                        labelAlpha = {
+                            holder.geometry?.let { g ->
+                                val turn = turnOf(index)
+                                g.labelAlpha(if (turn != null) cos(turn * TWO_PI) else g.depth(index, state.position))
+                            } ?: 1f
+                        },
                         modifier = Modifier
                             .layoutId(index)
                             .semantics(mergeDescendants = true) {
@@ -213,6 +243,7 @@ fun OrbitRing(
         val height = constraints.maxHeight
         val geo = RingGeometry.fit(width.toFloat(), height.toFloat(), apps.size, config, iconMaxPx, labelPx)
         holder.geometry = geo
+        probe?.geometry = geo
         val planetPx = geo.planetSizePx.roundToInt()
         val full = Constraints.fixed(width, height)
 
@@ -221,6 +252,7 @@ fun OrbitRing(
             id to when (id) {
                 OrbitBackId, OrbitFrontId -> m.measure(full)
                 PlanetId -> m.measure(Constraints.fixed(planetPx, planetPx))
+                GapId -> m.measure(Constraints.fixed(iconMaxPx.roundToInt(), iconMaxPx.roundToInt()))
                 else -> m.measure(Constraints())
             }
         }
@@ -236,8 +268,25 @@ fun OrbitRing(
                         zIndex = 0f,
                     )
                     OrbitFrontId -> p.place(0, 0, zIndex = 0.5f)
+                    GapId -> {
+                        val t = geo.transformAtAngle(drag.gap.value * TWO_PI)
+                        val s = t.scale / config.frontScale
+                        val left = t.x - p.width / 2f
+                        val top = t.y - p.height / 2f
+                        val x = floor(left).toInt()
+                        val y = floor(top).toInt()
+                        p.placeWithLayer(x, y, zIndex = if (t.depth >= 0f) 1f + t.depth else -1f + t.depth) {
+                            translationX = left - x
+                            translationY = top - y
+                            scaleX = s
+                            scaleY = s
+                            alpha = t.alpha
+                        }
+                    }
                     is Int -> {
-                        val t = geo.transform(id, position)
+                        val turn = turnOf(id)
+                        val t = if (turn != null) geo.transformAtAngle(turn * TWO_PI) else geo.transform(id, position)
+                        val lifted = liftedKey != null && keys.getOrNull(id) == liftedKey
                         // In front of the planet on the near half of the ring, behind it on the far half.
                         val z = if (t.depth >= 0f) 1f + t.depth else -1f + t.depth
                         val left = t.x - p.width / 2f
@@ -250,7 +299,8 @@ fun OrbitRing(
                             translationY = top - y
                             scaleX = s
                             scaleY = s
-                            alpha = t.alpha
+                            // The app picked up from here leaves its place empty while it's dragged.
+                            alpha = if (lifted) 0f else t.alpha
                             transformOrigin = TransformOrigin(0.5f, (iconMaxPx / 2f) / p.height)
                         }
                     }
@@ -360,6 +410,8 @@ private suspend fun AwaitPointerEventScope.consumeUntilUp() {
 private const val OrbitBackId = "orbitBack"
 private const val OrbitFrontId = "orbitFront"
 private const val PlanetId = "planet"
+private const val GapId = "gap"
+private const val TWO_PI = (2 * PI).toFloat()
 
 private val LabelGap = 4.dp
 private val LabelLineHeight = 17.sp

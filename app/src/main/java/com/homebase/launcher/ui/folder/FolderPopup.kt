@@ -74,6 +74,7 @@ import androidx.compose.ui.text.input.KeyboardCapitalization
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import com.homebase.launcher.HomePages
 import com.homebase.launcher.R
 import com.homebase.launcher.data.AppEntry
 import com.homebase.launcher.ui.AppPopupRequest
@@ -86,6 +87,10 @@ import com.homebase.launcher.ui.ItemSource
 import com.homebase.launcher.ui.PickPurpose
 import com.homebase.launcher.ui.SheetRequest
 import com.homebase.launcher.ui.components.AppIcon
+import com.homebase.launcher.ui.dnd.DragItem
+import com.homebase.launcher.ui.dnd.FolderPanelTarget
+import com.homebase.launcher.ui.dnd.dropTarget
+import com.homebase.launcher.ui.dnd.rememberDropTarget
 import com.homebase.launcher.ui.popup.AnimatedOverlay
 import com.homebase.launcher.ui.popup.OneUiEaseIn
 import com.homebase.launcher.ui.popup.OneUiEaseOut
@@ -184,6 +189,9 @@ private fun FolderPopupContent(
         if (ui.folder == request) ui.folder = null
     }
 
+    // Drag and drop: an app dropped back on the panel stays in the folder; moving out closes it.
+    val panelTarget = rememberDropTarget(ui.dnd) { FolderPanelTarget() }
+
     Box(Modifier.fillMaxSize()) {
         Box(
             Modifier
@@ -202,12 +210,14 @@ private fun FolderPopupContent(
             ui = ui,
             actions = actions,
             colors = colors,
+            request = request,
             modifier = Modifier
                 .align(Alignment.Center)
                 .padding(horizontal = PanelMargin)
                 .widthIn(max = PanelMaxWidth)
                 .fillMaxWidth()
                 .onGloballyPositioned { seen.panel = it.boundsInWindow() }
+                .dropTarget(panelTarget)
                 .graphicsLayer { openFrom(request.anchor, seen.panel, progress()) },
         )
     }
@@ -237,6 +247,7 @@ private fun FolderPanel(
     ui: HomeUiState,
     actions: HomeActions,
     colors: PopupColors,
+    request: FolderRequest,
     modifier: Modifier = Modifier,
 ) {
     val shape = RoundedCornerShape(PanelCorner)
@@ -276,7 +287,7 @@ private fun FolderPanel(
         ) {
             ColorRow(selected = tint, colors = panelColors) { index -> actions.folderSetColor(folder.id, index) }
         }
-        FolderApps(folder, model, ui, actions, panelColors)
+        FolderApps(folder, model, ui, actions, panelColors, request)
     }
 }
 
@@ -420,12 +431,19 @@ private sealed interface FolderCell {
 }
 
 @Composable
-private fun FolderApps(folder: FolderUi, model: HomeModel, ui: HomeUiState, actions: HomeActions, colors: PopupColors) {
+private fun FolderApps(
+    folder: FolderUi,
+    model: HomeModel,
+    ui: HomeUiState,
+    actions: HomeActions,
+    colors: PopupColors,
+    request: FolderRequest,
+) {
     val cells = remember(folder.apps) { folder.apps.map { FolderCell.App(it) } + FolderCell.Add }
     val pages = remember(cells) { cells.chunked(CellsPerPage) }
     val labelStyle = TextStyle(color = colors.text, fontSize = 12.sp, lineHeight = 15.sp, textAlign = TextAlign.Center)
     val page: @Composable (List<FolderCell>) -> Unit = { pageCells ->
-        FolderPage(pageCells, folder, model, ui, actions, colors, labelStyle)
+        FolderPage(pageCells, folder, model, ui, actions, colors, labelStyle, request)
     }
     if (pages.size == 1) {
         page(pages[0])
@@ -453,7 +471,12 @@ private fun FolderPage(
     actions: HomeActions,
     colors: PopupColors,
     labelStyle: TextStyle,
+    request: FolderRequest,
 ) {
+    val source = ItemSource.InFolder(folder.id)
+    // An app dragged out of a folder on the widget page flies back to the folder's page.
+    val folderPage = if (request.source is ItemSource.Grid) HomePages.WIDGET_PAGE else null
+    val lifted = ui.dnd.session?.takeIf { it.source == source }?.item?.ref
     Column(Modifier.fillMaxWidth().padding(horizontal = 6.dp)) {
         cells.chunked(Columns).forEach { row ->
             Row(Modifier.fillMaxWidth()) {
@@ -468,13 +491,19 @@ private fun FolderPage(
                                         actions.launch(cell.app, bounds)
                                     },
                                     onLongClick = { bounds ->
-                                        ui.popup = AppPopupRequest(cell.app, bounds, ItemSource.InFolder(folder.id))
+                                        if (ui.dnd.allowsLongPress()) {
+                                            ui.popup = AppPopupRequest(cell.app, bounds, source)
+                                            ui.dnd.arm(DragItem.App(cell.app), source, bounds, folderPage, returnTo = request.anchor)
+                                        }
                                     },
                                     iconSize = AppIconSize,
                                     labelStyle = labelStyle,
                                     badge = model.badgeFor(cell.app),
                                     badgeStyle = model.settings.badgeStyle,
-                                    modifier = Modifier.padding(top = 10.dp, start = 2.dp, end = 2.dp),
+                                    modifier = Modifier
+                                        .padding(top = 10.dp, start = 2.dp, end = 2.dp)
+                                        // The app being dragged out leaves its place empty.
+                                        .graphicsLayer { alpha = if (lifted == cell.app.key) 0f else 1f },
                                 )
                             }
                             FolderCell.Add -> AddAppsTile(colors) {
