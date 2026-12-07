@@ -1,0 +1,58 @@
+package com.homebase.launcher
+
+import android.content.Context
+import android.view.View
+import androidx.compose.ui.geometry.Rect
+import com.homebase.launcher.data.AppEntry
+import com.homebase.launcher.data.DrawerSort
+import com.homebase.launcher.ui.HomeActions
+
+/** The app's [HomeActions]: layout changes go to [HomeViewModel], the rest to the system. */
+class AppHomeActions(
+    private val viewModel: HomeViewModel,
+    private val context: Context,
+    private val view: View,
+) : HomeActions {
+
+    // ---- Apps ----
+    override fun launch(app: AppEntry, bounds: Rect) = AppActions.launch(context, view, app, bounds)
+    override fun openAppInfo(app: AppEntry) = AppActions.openAppInfo(context, app)
+    override fun uninstall(app: AppEntry) = AppActions.uninstall(context, app)
+    override fun setHidden(key: String, hidden: Boolean) = viewModel.setHidden(key, hidden)
+
+    // ---- Rings ----
+    override fun ringFrontChanged(pageId: Int, key: String) = viewModel.onFrontChanged(pageId, key)
+    override fun ringReplace(pageId: Int, oldKey: String, newKey: String) = viewModel.ringReplace(pageId, oldKey, newKey)
+    override fun ringAdd(pageId: Int, afterKey: String?, newKey: String) = viewModel.ringAdd(pageId, afterKey, newKey)
+    override fun ringRemove(pageId: Int, key: String) = viewModel.ringRemove(pageId, key)
+
+    // ---- Dock ----
+    override fun dockSet(slot: Int, key: String?) = viewModel.dockSet(slot, key)
+
+    // ---- Widget page and slot ----
+    override fun gridAdd(ref: String, spanX: Int, spanY: Int) = viewModel.gridAdd(ref, spanX, spanY)
+    override fun gridMove(itemId: String, x: Int, y: Int) = viewModel.gridMove(itemId, x, y)
+    override fun gridResize(itemId: String, spanX: Int, spanY: Int) = viewModel.gridResize(itemId, spanX, spanY)
+    override fun gridRemove(itemId: String) = viewModel.gridRemove(itemId)
+    override fun setSlotWidget(appWidgetId: Int?) = viewModel.setSlotWidget(appWidgetId)
+
+    // ---- Folders ----
+    override fun folderCreate(name: String, keys: List<String>, inDrawer: Boolean) = viewModel.folderCreate(name, keys, inDrawer)
+    override fun folderRename(folderId: String, name: String) = viewModel.folderRename(folderId, name)
+    override fun folderSetColor(folderId: String, color: Int) = viewModel.folderSetColor(folderId, color)
+    override fun folderAdd(folderId: String, keys: List<String>) = viewModel.folderAdd(folderId, keys)
+    override fun folderRemove(folderId: String, key: String) = viewModel.folderRemove(folderId, key)
+    override fun folderDelete(folderId: String) = viewModel.folderDelete(folderId)
+
+    // ---- Apps screen ----
+    override fun drawerSetSort(sort: DrawerSort) = viewModel.drawerSetSort(sort)
+    override fun drawerMove(ref: String, toIndex: Int) = viewModel.drawerMove(ref, toIndex)
+
+    // ---- Settings and system ----
+    override fun expandNotifications() {
+        SystemActions.expandNotifications(context)
+    }
+    override fun openHomeSettings() = SystemActions.openHomeSettings(context)
+    override fun openWallpaperPicker() = SystemActions.openWallpaperPicker(context)
+    override fun openThemes() = SystemActions.openThemes(context)
+}

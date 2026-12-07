@@ -14,4 +14,16 @@ data class AppEntry(
     val user: UserHandle,
     val label: String,
     val icon: ImageBitmap,
-)
+) {
+    val packageName: String get() = component.packageName
+
+    /** Serial number of the app's user profile (0 = personal), as saved in [key]. */
+    val userSerial: Long get() = key.substringAfterLast('#').toLongOrNull() ?: 0L
+
+    /** Notification badges are counted per app package and profile: "package#userSerial". */
+    val badgeKey: String get() = badgeKey(packageName, userSerial)
+
+    companion object {
+        fun badgeKey(packageName: String, userSerial: Long) = "$packageName#$userSerial"
+    }
+}

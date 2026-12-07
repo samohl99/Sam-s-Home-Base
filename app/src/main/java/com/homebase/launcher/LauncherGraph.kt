@@ -1,0 +1,39 @@
+package com.homebase.launcher
+
+import android.annotation.SuppressLint
+import android.content.Context
+import com.homebase.launcher.data.AppRepository
+import com.homebase.launcher.data.BadgeRepository
+import com.homebase.launcher.data.LayoutStore
+import com.homebase.launcher.data.RingStore
+import com.homebase.launcher.data.SettingsStore
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.SupervisorJob
+
+/**
+ * The launcher's long-lived data, shared by the home screen, the settings screen and the
+ * notification listener. One per process: a launcher's data outlives any one screen.
+ */
+class LauncherGraph private constructor(context: Context) {
+
+    val context: Context = context.applicationContext
+
+    val scope: CoroutineScope = CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate)
+
+    val apps: AppRepository by lazy { AppRepository(this.context, scope) }
+    val rings: RingStore by lazy { RingStore(this.context, HomePages.rings.map { it.id }) }
+    val layout: LayoutStore by lazy { LayoutStore(this.context) }
+    val settings: SettingsStore by lazy { SettingsStore(this.context) }
+    val badges: BadgeRepository by lazy { BadgeRepository() }
+
+    companion object {
+        // Holds only the application context, which lives as long as the process anyway.
+        @SuppressLint("StaticFieldLeak")
+        @Volatile
+        private var instance: LauncherGraph? = null
+
+        fun get(context: Context): LauncherGraph =
+            instance ?: synchronized(this) { instance ?: LauncherGraph(context).also { instance = it } }
+    }
+}

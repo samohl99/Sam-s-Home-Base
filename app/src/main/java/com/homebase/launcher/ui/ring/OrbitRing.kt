@@ -6,10 +6,12 @@ import androidx.compose.foundation.Image
 import androidx.compose.foundation.gestures.awaitEachGesture
 import androidx.compose.foundation.gestures.awaitFirstDown
 import androidx.compose.foundation.gestures.horizontalDrag
+import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.material3.Text
@@ -60,6 +62,9 @@ import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.homebase.launcher.data.AppEntry
+import com.homebase.launcher.data.BadgeStyle
+import com.homebase.launcher.ui.components.IconBadge
+import com.homebase.launcher.ui.gestures.LocalTouchClaims
 import kotlin.math.abs
 import kotlin.math.floor
 import kotlin.math.roundToInt
@@ -68,7 +73,7 @@ import kotlin.math.roundToInt
  * Apps on a tilted ring around a planet. Still until dragged; a horizontal drag that starts on
  * the ring spins it with inertia and snaps one app to the front. Front apps are bigger, back apps
  * smaller and behind the planet. Touches that start off the ring, or that move vertically, are
- * left alone so the pager and (later) swipe-up still get them.
+ * left alone so the pager and the home screen's swipes (drawer, notifications) still get them.
  *
  * App bounds passed to the callbacks are in window coordinates.
  */
@@ -81,8 +86,11 @@ fun OrbitRing(
     onAppLongClick: (AppEntry, Rect) -> Unit,
     onFrontChanged: (Int) -> Unit,
     modifier: Modifier = Modifier,
+    badgeFor: (AppEntry) -> Int = { 0 },
+    badgeStyle: BadgeStyle = BadgeStyle.NUMBER,
 ) {
     val scope = rememberCoroutineScope()
+    val claims = LocalTouchClaims.current
     val haptics = LocalHapticFeedback.current
     val density = LocalDensity.current
     val holder = remember { GeometryHolder() }
@@ -132,6 +140,8 @@ fun OrbitRing(
                     val wasSpinning = state.isAnimating
                     state.stop()
                     val hit = if (wasSpinning) -1 else geo.hitTest(down.position, state.position)
+                    // A long press on an app opens its menu, not edit mode; nor does stopping a spinning ring.
+                    if (hit >= 0 || wasSpinning) claims.claimLongPress(down.id)
                     pressed = hit
                     try {
                         val decision = if (hit >= 0) {
@@ -183,6 +193,8 @@ fun OrbitRing(
                         iconSizeDp = iconMaxDp,
                         itemWidthDp = itemWidthDp,
                         pressed = pressed == index,
+                        badge = badgeFor(app),
+                        badgeStyle = badgeStyle,
                         labelAlpha = { holder.geometry?.let { g -> g.labelAlpha(g.depth(index, state.position)) } ?: 1f },
                         modifier = Modifier
                             .layoutId(index)
@@ -262,19 +274,22 @@ private fun RingItem(
     pressed: Boolean,
     labelAlpha: () -> Float,
     modifier: Modifier = Modifier,
+    badge: Int = 0,
+    badgeStyle: BadgeStyle = BadgeStyle.NUMBER,
 ) {
     val pressScale by animateFloatAsState(if (pressed) 0.9f else 1f, label = "press")
     Column(modifier.width(itemWidthDp), horizontalAlignment = Alignment.CenterHorizontally) {
-        Image(
-            bitmap = app.icon,
-            contentDescription = null,
-            modifier = Modifier
+        Box(
+            Modifier
                 .size(iconSizeDp)
                 .graphicsLayer {
                     scaleX = pressScale
                     scaleY = pressScale
                 },
-        )
+        ) {
+            Image(bitmap = app.icon, contentDescription = null, modifier = Modifier.fillMaxSize())
+            if (badge > 0) IconBadge(badge, badgeStyle, Modifier.align(Alignment.TopEnd).offset(x = 4.dp, y = (-4).dp))
+        }
         Spacer(Modifier.height(LabelGap))
         Text(
             text = app.label,

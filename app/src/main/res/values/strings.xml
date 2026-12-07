@@ -3,12 +3,34 @@
     <string name="app_name" translatable="false">Home Base</string>
     <string name="widget_slot">Widget slot</string>
     <string name="widget_page">Widget page</string>
+    <string name="cant_open_app">Can\'t open %1$s</string>
+
+    <!-- App menu (placeholder until the One UI menu) -->
     <string name="menu_app_info">App info</string>
     <string name="menu_replace">Replace app</string>
     <string name="menu_add_next">Add an app next to this</string>
-    <string name="menu_remove">Remove from ring</string>
+    <string name="menu_remove">Remove</string>
     <string name="menu_uninstall">Uninstall</string>
+    <string name="menu_add_to_home">Add to Home</string>
+
+    <!-- App picker -->
     <string name="picker_replace">Replace with</string>
     <string name="picker_add">Add to ring</string>
-    <string name="cant_open_app">Can\'t open %1$s</string>
+    <string name="picker_add_to_folder">Add apps</string>
+
+    <!-- Dock -->
+    <string name="dock_add_app">Add app to dock</string>
+
+    <!-- Edit mode (One UI wording) -->
+    <string name="edit_wallpaper">Wallpaper and style</string>
+    <string name="edit_themes">Themes</string>
+    <string name="edit_widgets">Widgets</string>
+    <string name="edit_settings">Settings</string>
+    <string name="themes_unavailable">Galaxy Themes isn\'t installed</string>
+
+    <!-- Home settings -->
+    <string name="settings_title">Home screen settings</string>
+
+    <!-- Notification access entry for badges -->
+    <string name="badge_service_label">Home Base app icon badges</string>
 </resources>

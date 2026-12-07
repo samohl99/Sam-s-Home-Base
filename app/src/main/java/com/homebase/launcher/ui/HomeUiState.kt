@@ -1,0 +1,179 @@
+package com.homebase.launcher.ui
+
+import android.os.UserHandle
+import androidx.compose.animation.core.Spring
+import androidx.compose.animation.core.animate
+import androidx.compose.animation.core.spring
+import androidx.compose.runtime.Immutable
+import androidx.compose.runtime.Stable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableFloatStateOf
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.geometry.Rect
+import com.homebase.launcher.data.AppEntry
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.launch
+
+/** Where an app (or folder) that was long-pressed or opened lives. */
+sealed interface ItemSource {
+    data class Ring(val pageId: Int) : ItemSource
+    data class Dock(val slot: Int) : ItemSource
+    data object Drawer : ItemSource
+    data class Grid(val itemId: String) : ItemSource
+    data class InFolder(val folderId: String) : ItemSource
+}
+
+/** The long-press menu of an app. [anchor] is the icon's bounds in window coordinates. */
+@Immutable
+data class AppPopupRequest(val app: AppEntry, val anchor: Rect, val source: ItemSource)
+
+/** An open folder. [anchor] is the folder icon's bounds in window coordinates. */
+@Immutable
+data class FolderRequest(val folderId: String, val anchor: Rect, val source: ItemSource)
+
+/** The long-press menu of a widget; [itemId] is null for the widget in page 1's slot. */
+@Immutable
+data class WidgetMenuRequest(val itemId: String?, val appWidgetId: Int, val anchor: Rect)
+
+/** Where a new widget goes. */
+enum class WidgetTarget { SLOT, PAGE }
+
+/** Why an app is being picked. */
+sealed interface PickPurpose {
+    data class RingReplace(val pageId: Int, val oldKey: String) : PickPurpose
+    data class RingAdd(val pageId: Int, val afterKey: String?) : PickPurpose
+    data class DockSlot(val slot: Int) : PickPurpose
+    data class FolderAdd(val folderId: String) : PickPurpose
+}
+
+/** Full-screen or bottom sheets. */
+sealed interface SheetRequest {
+    data class PickApp(val purpose: PickPurpose) : SheetRequest
+
+    /** The widget picker; with [packageName] it shows only that app's widgets (from its long-press menu). */
+    data class Widgets(
+        val target: WidgetTarget = WidgetTarget.PAGE,
+        val packageName: String? = null,
+        val user: UserHandle? = null,
+    ) : SheetRequest
+}
+
+/**
+ * What is open on top of the home pages: the app drawer, edit mode, menus, folders and sheets.
+ * Lives as long as the home screen; not saved (a launcher reopens on its plain home pages).
+ */
+@Stable
+class HomeUiState {
+    val drawer = DrawerTransition()
+
+    var editMode by mutableStateOf(false)
+    var popup by mutableStateOf<AppPopupRequest?>(null)
+    var widgetMenu by mutableStateOf<WidgetMenuRequest?>(null)
+    var folder by mutableStateOf<FolderRequest?>(null)
+    var sheet by mutableStateOf<SheetRequest?>(null)
+
+    /** A menu, folder or sheet is open. */
+    val hasOverlay: Boolean get() = popup != null || widgetMenu != null || folder != null || sheet != null
+
+    /** Only the home pages are showing, so home gestures (swipe up/down, long press, pinch) are live. */
+    val isHomeIdle: Boolean get() = !hasOverlay && !drawer.isVisible
+
+    /** Closes the top-most open thing (back button). Returns false when nothing was open. */
+    fun closeTop(scope: CoroutineScope): Boolean {
+        when {
+            sheet != null -> sheet = null
+            popup != null -> popup = null
+            widgetMenu != null -> widgetMenu = null
+            folder != null -> folder = null
+            drawer.isOpen -> drawer.close(scope)
+            editMode -> editMode = false
+            else -> return false
+        }
+        return true
+    }
+
+    /** Closes everything (home button). Returns false when nothing was open. */
+    fun closeAll(scope: CoroutineScope): Boolean {
+        val anything = hasOverlay || drawer.isVisible || editMode
+        sheet = null
+        popup = null
+        widgetMenu = null
+        folder = null
+        editMode = false
+        if (drawer.isVisible) drawer.close(scope)
+        return anything
+    }
+}
+
+/**
+ * The app drawer's open fraction: 0 = closed, 1 = fully open. Follows the finger while you swipe,
+ * then settles open or closed.
+ */
+@Stable
+class DrawerTransition {
+    var progress by mutableFloatStateOf(0f)
+        private set
+
+    /** True while open or opening (where it is heading). */
+    var isOpen by mutableStateOf(false)
+        private set
+
+    var isDragging by mutableStateOf(false)
+        private set
+
+    val isVisible: Boolean get() = isOpen || progress > 0f
+
+    private var job: Job? = null
+
+    /** Moves the drawer by [delta] (fraction of the full travel; positive opens). */
+    fun dragBy(delta: Float) {
+        stop()
+        isDragging = true
+        progress = (progress + delta).coerceIn(0f, 1f)
+    }
+
+    /** Ends a drag; [velocity] is in fractions per second, positive = opening. */
+    fun release(scope: CoroutineScope, velocity: Float) {
+        isDragging = false
+        val open = when {
+            velocity > FLING_VELOCITY -> true
+            velocity < -FLING_VELOCITY -> false
+            else -> progress > 0.5f
+        }
+        animateTo(scope, if (open) 1f else 0f, velocity)
+    }
+
+    fun open(scope: CoroutineScope) = animateTo(scope, 1f, 0f)
+
+    fun close(scope: CoroutineScope) = animateTo(scope, 0f, 0f)
+
+    fun snapClosed() {
+        stop()
+        isDragging = false
+        isOpen = false
+        progress = 0f
+    }
+
+    private fun stop() {
+        job?.cancel()
+        job = null
+    }
+
+    private fun animateTo(scope: CoroutineScope, target: Float, velocity: Float) {
+        stop()
+        isOpen = target == 1f
+        if (progress == target) return
+        job = scope.launch {
+            animate(progress, target, velocity, spring(dampingRatio = 1f, stiffness = Spring.StiffnessMediumLow)) { value, _ ->
+                progress = value
+            }
+        }
+    }
+
+    companion object {
+        /** Faster than this (fractions per second) opens or closes regardless of how far you swiped. */
+        const val FLING_VELOCITY = 1.5f
+    }
+}

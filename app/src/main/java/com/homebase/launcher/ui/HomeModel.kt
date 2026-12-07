@@ -1,0 +1,144 @@
+package com.homebase.launcher.ui
+
+import android.content.pm.ShortcutInfo
+import androidx.compose.runtime.Immutable
+import androidx.compose.ui.geometry.Rect
+import com.homebase.launcher.RingPageUi
+import com.homebase.launcher.data.AppEntry
+import com.homebase.launcher.data.BadgeStyle
+import com.homebase.launcher.data.DrawerSort
+import com.homebase.launcher.data.Folder
+import com.homebase.launcher.data.GridItem
+import com.homebase.launcher.data.HomeLayout
+import com.homebase.launcher.data.HomeSettings
+
+/** A folder with its installed apps resolved, in folder order. */
+@Immutable
+data class FolderUi(val folder: Folder, val apps: List<AppEntry>) {
+    val id: String get() = folder.id
+}
+
+/** One cell of the apps screen. */
+@Immutable
+sealed interface DrawerItem {
+    /** App key or folder id. */
+    val id: String
+    val label: String
+
+    @Immutable
+    data class App(val app: AppEntry) : DrawerItem {
+        override val id: String get() = app.key
+        override val label: String get() = app.label
+    }
+
+    @Immutable
+    data class FolderItem(val folder: FolderUi) : DrawerItem {
+        override val id: String get() = folder.id
+        override val label: String get() = folder.folder.name
+    }
+}
+
+/** What a widget page grid item shows. */
+@Immutable
+sealed interface GridContent {
+    data class App(val app: AppEntry) : GridContent
+    data class FolderContent(val folder: FolderUi) : GridContent
+    data class Widget(val appWidgetId: Int) : GridContent
+}
+
+@Immutable
+data class GridItemUi(val item: GridItem, val content: GridContent)
+
+/**
+ * Everything the home screen shows, built by HomeViewModel (and by hand in tests).
+ * Composables read this and call [HomeActions]; they never touch stores directly.
+ */
+@Immutable
+data class HomeModel(
+    val pages: List<RingPageUi> = emptyList(),
+    /** Dock apps by slot; null = empty slot. */
+    val dock: List<AppEntry?> = List(HomeLayout.DOCK_SLOTS) { null },
+    /** Every launchable app, alphabetical (hidden apps included, for settings and pickers). */
+    val apps: List<AppEntry> = emptyList(),
+    /** The apps screen in display order: hidden apps and apps inside drawer folders left out. */
+    val drawer: List<DrawerItem> = emptyList(),
+    /** Every folder by id, with installed apps resolved. */
+    val folders: Map<String, FolderUi> = emptyMap(),
+    /** The widget page's items with their content resolved (missing apps left out). */
+    val grid: List<GridItemUi> = emptyList(),
+    val layout: HomeLayout = HomeLayout(),
+    val settings: HomeSettings = HomeSettings(),
+    /** Notification counts by [AppEntry.badgeKey]. */
+    val badges: Map<String, Int> = emptyMap(),
+    /** Apps are still loading. */
+    val loading: Boolean = false,
+) {
+    val drawerSort: DrawerSort get() = layout.drawerSort
+
+    /** Badge count to show on [app]'s icon (0 when badges are off). */
+    fun badgeFor(app: AppEntry): Int =
+        if (settings.badgeStyle == BadgeStyle.OFF) 0 else badges[app.badgeKey] ?: 0
+
+    /** Sum of badges of a folder's apps. */
+    fun badgeFor(folder: FolderUi): Int = folder.apps.sumOf { badgeFor(it) }
+
+    fun app(key: String): AppEntry? = apps.firstOrNull { it.key == key }
+}
+
+/**
+ * Everything the home screen can ask for. Every method has a do-nothing default so tests can
+ * fake only what they check. The app's implementation is HomeViewModel + AppActions
+ * (see HomeScreen).
+ */
+interface HomeActions {
+    // ---- Apps ----
+    fun launch(app: AppEntry, bounds: Rect) {}
+    fun openAppInfo(app: AppEntry) {}
+    fun uninstall(app: AppEntry) {}
+    /** Hides or shows an app on the home and apps screens. */
+    fun setHidden(key: String, hidden: Boolean) {}
+
+    // ---- App shortcuts (long-press menu) ----
+    /** The app's shortcuts, manifest and dynamic, sorted by rank. Empty unless Home Base is the default home. */
+    fun shortcutsFor(app: AppEntry): List<ShortcutInfo> = emptyList()
+    fun startShortcut(shortcut: ShortcutInfo, bounds: Rect) {}
+
+    // ---- Rings (pages 1 and 2) ----
+    fun ringFrontChanged(pageId: Int, key: String) {}
+    fun ringReplace(pageId: Int, oldKey: String, newKey: String) {}
+    /** Adds [newKey] after [afterKey] (or at the end). Ignored when the ring is full. */
+    fun ringAdd(pageId: Int, afterKey: String?, newKey: String) {}
+    fun ringRemove(pageId: Int, key: String) {}
+
+    // ---- Dock ----
+    fun dockSet(slot: Int, key: String?) {}
+
+    // ---- Widget page grid (page 3) and page 1's widget slot ----
+    /** Places [ref] in the first free spot; false if it doesn't fit. */
+    fun gridAdd(ref: String, spanX: Int = 1, spanY: Int = 1): Boolean = false
+    fun gridMove(itemId: String, x: Int, y: Int): Boolean = false
+    fun gridResize(itemId: String, spanX: Int, spanY: Int): Boolean = false
+    fun gridRemove(itemId: String) {}
+    fun setSlotWidget(appWidgetId: Int?) {}
+
+    // ---- Folders ----
+    /** Creates a folder and places it in the apps screen ([inDrawer]) or on the widget page. Returns its id. */
+    fun folderCreate(name: String, keys: List<String>, inDrawer: Boolean): String = ""
+    fun folderRename(folderId: String, name: String) {}
+    fun folderSetColor(folderId: String, color: Int) {}
+    fun folderAdd(folderId: String, keys: List<String>) {}
+    /** Takes an app out of a folder; a folder left with one app is dissolved (like One UI). */
+    fun folderRemove(folderId: String, key: String) {}
+    fun folderDelete(folderId: String) {}
+
+    // ---- Apps screen ----
+    fun drawerSetSort(sort: DrawerSort) {}
+    /** Moves an app or folder to [toIndex] in the custom order. */
+    fun drawerMove(ref: String, toIndex: Int) {}
+
+    // ---- Settings and system ----
+    fun expandNotifications() {}
+    fun openHomeSettings() {}
+    fun openWallpaperPicker() {}
+    fun openThemes() {}
+}
