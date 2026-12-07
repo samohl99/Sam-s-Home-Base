@@ -1,0 +1,47 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <!-- App menu (long press on an app), One UI wording -->
+    <string name="popup_app_info">App info</string>
+    <string name="popup_select">Select</string>
+    <string name="popup_widgets">Widgets</string>
+    <string name="popup_replace">Replace</string>
+    <string name="popup_add_next">Add next to it</string>
+    <string name="popup_remove">Remove</string>
+    <string name="popup_remove_from_folder">Remove from folder</string>
+    <string name="popup_add_to_home">Add to Home</string>
+    <string name="popup_uninstall">Uninstall</string>
+    <string name="popup_close">Close</string>
+    <string name="popup_no_space">No space on the Home screen</string>
+
+    <!-- Folders -->
+    <string name="popup_folder_name">Folder</string>
+    <string name="popup_folder_name_label">Folder name</string>
+    <string name="popup_folder_color">Folder colour</string>
+    <string name="popup_folder_add_apps">Add apps</string>
+    <string name="popup_folder_page">Page %1$d of %2$d</string>
+    <string name="popup_color_default">Default</string>
+    <string name="popup_color_white">White</string>
+    <string name="popup_color_blue">Blue</string>
+    <string name="popup_color_green">Green</string>
+    <string name="popup_color_yellow">Yellow</string>
+    <string name="popup_color_red">Red</string>
+    <string name="popup_color_purple">Purple</string>
+    <string name="popup_color_dark">Dark grey</string>
+
+    <!-- App picker and the "Select" sheet -->
+    <string name="popup_picker_replace">Replace app</string>
+    <string name="popup_picker_add">Add app</string>
+    <string name="popup_picker_dock">Choose app</string>
+    <string name="popup_picker_select">Select apps</string>
+    <string name="popup_picker_search">Search</string>
+    <string name="popup_picker_clear">Clear</string>
+    <string name="popup_picker_back">Navigate up</string>
+    <string name="popup_picker_done">Done</string>
+    <string name="popup_picker_cancel">Cancel</string>
+    <string name="popup_picker_create_folder">Create folder</string>
+    <string name="popup_picker_no_results">No results found</string>
+    <plurals name="popup_picker_selected">
+        <item quantity="one">%d selected</item>
+        <item quantity="other">%d selected</item>
+    </plurals>
+</resources>

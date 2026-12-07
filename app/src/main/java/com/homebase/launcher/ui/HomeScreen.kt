@@ -52,7 +52,7 @@ import com.homebase.launcher.data.AppEntry
 import com.homebase.launcher.data.BadgeStyle
 import com.homebase.launcher.ui.drawer.AppDrawer
 import com.homebase.launcher.ui.edit.EditModeBar
-import com.homebase.launcher.ui.folder.FolderPopup
+import com.homebase.launcher.ui.folder.FolderPopupLayer
 import com.homebase.launcher.ui.gestures.HomeGestureCallbacks
 import com.homebase.launcher.ui.gestures.LocalTouchClaims
 import com.homebase.launcher.ui.gestures.TouchClaims
@@ -62,7 +62,7 @@ import com.homebase.launcher.ui.home.DockHeight
 import com.homebase.launcher.ui.home.PageIndicator
 import com.homebase.launcher.ui.home.PageIndicatorHeight
 import com.homebase.launcher.ui.picker.AppPickerSheet
-import com.homebase.launcher.ui.popup.AppPopup
+import com.homebase.launcher.ui.popup.AppPopupLayer
 import com.homebase.launcher.ui.ring.OrbitRing
 import com.homebase.launcher.ui.ring.RingState
 import com.homebase.launcher.widgets.WidgetMenu
@@ -183,9 +183,9 @@ internal fun HomeScreenContent(
             // Always composed: it draws nothing while closed and keeps its page for the next opening.
             AppDrawer(model, ui, actions, Modifier.fillMaxSize())
 
-            ui.folder?.let { FolderPopup(it, model, ui, actions) }
+            FolderPopupLayer(model, ui, actions)
             ui.widgetMenu?.let { WidgetMenu(it, model, ui, actions) }
-            ui.popup?.let { AppPopup(it, model, ui, actions) }
+            AppPopupLayer(model, ui, actions)
             when (val sheet = ui.sheet) {
                 is SheetRequest.PickApp -> AppPickerSheet(sheet, model, ui, actions)
                 is SheetRequest.Widgets -> WidgetPicker(sheet, model, ui, actions)

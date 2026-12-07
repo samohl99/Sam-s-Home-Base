@@ -1,0 +1,45 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="popup_app_info">Información de aplicación</string>
+    <string name="popup_select">Seleccionar</string>
+    <string name="popup_widgets">Widgets</string>
+    <string name="popup_replace">Reemplazar</string>
+    <string name="popup_add_next">Añadir al lado</string>
+    <string name="popup_remove">Eliminar</string>
+    <string name="popup_remove_from_folder">Eliminar de la carpeta</string>
+    <string name="popup_add_to_home">Añadir a Inicio</string>
+    <string name="popup_uninstall">Desinstalar</string>
+    <string name="popup_close">Cerrar</string>
+    <string name="popup_no_space">No hay espacio en la pantalla Inicio</string>
+
+    <string name="popup_folder_name">Carpeta</string>
+    <string name="popup_folder_name_label">Nombre de carpeta</string>
+    <string name="popup_folder_color">Color de carpeta</string>
+    <string name="popup_folder_add_apps">Añadir aplicaciones</string>
+    <string name="popup_folder_page">Página %1$d de %2$d</string>
+    <string name="popup_color_default">Predeterminado</string>
+    <string name="popup_color_white">Blanco</string>
+    <string name="popup_color_blue">Azul</string>
+    <string name="popup_color_green">Verde</string>
+    <string name="popup_color_yellow">Amarillo</string>
+    <string name="popup_color_red">Rojo</string>
+    <string name="popup_color_purple">Morado</string>
+    <string name="popup_color_dark">Gris oscuro</string>
+
+    <string name="popup_picker_replace">Reemplazar aplicación</string>
+    <string name="popup_picker_add">Añadir aplicación</string>
+    <string name="popup_picker_dock">Elegir aplicación</string>
+    <string name="popup_picker_select">Seleccionar aplicaciones</string>
+    <string name="popup_picker_search">Buscar</string>
+    <string name="popup_picker_clear">Borrar</string>
+    <string name="popup_picker_back">Navegar hacia arriba</string>
+    <string name="popup_picker_done">Hecho</string>
+    <string name="popup_picker_cancel">Cancelar</string>
+    <string name="popup_picker_create_folder">Crear carpeta</string>
+    <string name="popup_picker_no_results">No se han encontrado resultados</string>
+    <plurals name="popup_picker_selected">
+        <item quantity="one">%d seleccionada</item>
+        <item quantity="many">%d seleccionadas</item>
+        <item quantity="other">%d seleccionadas</item>
+    </plurals>
+</resources>

@@ -49,6 +49,32 @@ class AppHomeActions(
     override fun drawerMove(ref: String, toIndex: Int) = viewModel.drawerMove(ref, toIndex)
 
     // ---- App shortcuts and long-press menu (owned by ui/popup) ----
+    private val shortcutRepo by lazy { com.homebase.launcher.data.ShortcutRepository(context) }
+
+    override fun shortcutsFor(app: AppEntry) = shortcutRepo.shortcutsFor(app.component, app.user)
+
+    override fun startShortcut(shortcut: android.content.pm.ShortcutInfo, bounds: Rect) {
+        val options = if (bounds.isEmpty) {
+            null
+        } else {
+            android.app.ActivityOptions.makeScaleUpAnimation(
+                view,
+                bounds.left.toInt(),
+                bounds.top.toInt(),
+                bounds.width.toInt(),
+                bounds.height.toInt(),
+            ).toBundle()
+        }
+        val source = android.graphics.Rect(bounds.left.toInt(), bounds.top.toInt(), bounds.right.toInt(), bounds.bottom.toInt())
+        if (!shortcutRepo.start(shortcut, source.takeUnless { bounds.isEmpty }, options)) {
+            val label = shortcut.shortLabel ?: shortcut.longLabel ?: ""
+            android.widget.Toast.makeText(context, context.getString(R.string.cant_open_app, label), android.widget.Toast.LENGTH_SHORT).show()
+        }
+    }
+
+    override fun shortcutIcon(shortcut: android.content.pm.ShortcutInfo, sizePx: Int) = shortcutRepo.iconFor(shortcut, sizePx)
+    override fun hasWidgets(app: AppEntry) = shortcutRepo.hasWidgets(app.packageName, app.user)
+    override fun canUninstall(app: AppEntry) = shortcutRepo.canUninstall(app.packageName, app.user)
 
     // ---- Widgets (owned by widgets/) ----
 
