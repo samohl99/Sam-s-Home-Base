@@ -29,8 +29,29 @@ data class HomeSettings(
     val gridRows: Int = 6,
     /** Planet size per ring page, as a multiplier of the designed size (1 = as designed). */
     val planetSize: Map<Int, Float> = emptyMap(),
+    /** The badge style (NUMBER or DOT) that comes back when "App icon badges" is switched on again. */
+    val lastBadgeStyle: BadgeStyle = BadgeStyle.NUMBER,
 ) {
     fun planetSizeFor(pageId: Int): Float = planetSize[pageId] ?: 1f
+
+    val badgesOn: Boolean get() = badgeStyle != BadgeStyle.OFF
+
+    /** Turns app icon badges on (in [lastBadgeStyle]) or off, remembering the style. */
+    fun withBadges(on: Boolean): HomeSettings = when {
+        on && !badgesOn -> copy(badgeStyle = lastBadgeStyle.takeIf { it != BadgeStyle.OFF } ?: BadgeStyle.NUMBER)
+        !on && badgesOn -> copy(badgeStyle = BadgeStyle.OFF, lastBadgeStyle = badgeStyle)
+        else -> this
+    }
+
+    /** Shows badges in [style] (NUMBER or DOT), switching them on if needed. */
+    fun withBadgeStyle(style: BadgeStyle): HomeSettings =
+        if (style == BadgeStyle.OFF) withBadges(false) else copy(badgeStyle = style, lastBadgeStyle = style)
+
+    companion object {
+        /** Planet size limits in settings: 60% to 140% of the designed size. */
+        const val PLANET_MIN = 0.6f
+        const val PLANET_MAX = 1.4f
+    }
 }
 
 /** Saves [HomeSettings] in SharedPreferences. */
@@ -57,6 +78,7 @@ class SettingsStore(context: Context) {
         putInt("gridColumns", s.gridColumns)
         putInt("gridRows", s.gridRows)
         putString("planetSize", s.planetSize.entries.joinToString(",") { "${it.key}=${it.value}" })
+        putString("lastBadgeStyle", s.lastBadgeStyle.name)
     }
 
     private fun load(): HomeSettings {
@@ -76,6 +98,9 @@ class SettingsStore(context: Context) {
                 val size = v.toFloatOrNull() ?: return@mapNotNull null
                 id to size
             }.toMap(),
+            lastBadgeStyle = runCatching { BadgeStyle.valueOf(prefs.getString("lastBadgeStyle", null)!!) }
+                .getOrDefault(d.lastBadgeStyle)
+                .takeIf { it != BadgeStyle.OFF } ?: BadgeStyle.NUMBER,
         )
     }
 }

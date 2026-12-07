@@ -1,0 +1,17 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- One UI's search magnifier. -->
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    android:width="24dp"
+    android:height="24dp"
+    android:viewportWidth="24"
+    android:viewportHeight="24">
+    <path
+        android:pathData="M10.6,3.8a6.8,6.8 0,1 0,0 13.6a6.8,6.8 0,1 0,0 -13.6z"
+        android:strokeWidth="1.7"
+        android:strokeColor="#FF000000" />
+    <path
+        android:pathData="M15.6,15.6L20.2,20.2"
+        android:strokeWidth="1.7"
+        android:strokeColor="#FF000000"
+        android:strokeLineCap="round" />
+</vector>
