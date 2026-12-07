@@ -1,5 +1,6 @@
 package com.homebase.launcher.ui
 
+import android.widget.Toast
 import androidx.activity.compose.BackHandler
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.tween
@@ -21,7 +22,9 @@ import androidx.compose.foundation.pager.rememberPagerState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.SideEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableIntStateOf
@@ -34,10 +37,14 @@ import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Rect
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.layout.LayoutCoordinates
+import androidx.compose.ui.layout.boundsInWindow
 import androidx.compose.ui.layout.layout
+import androidx.compose.ui.layout.onGloballyPositioned
 import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.platform.LocalView
 import androidx.compose.ui.unit.Constraints
 import androidx.compose.ui.unit.dp
@@ -47,9 +54,20 @@ import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.homebase.launcher.AppHomeActions
 import com.homebase.launcher.HomePages
 import com.homebase.launcher.HomeViewModel
+import com.homebase.launcher.R
 import com.homebase.launcher.RingPageUi
 import com.homebase.launcher.data.AppEntry
 import com.homebase.launcher.data.BadgeStyle
+import com.homebase.launcher.ui.components.HomeDimens
+import com.homebase.launcher.ui.dnd.DragController
+import com.homebase.launcher.ui.dnd.DragItem
+import com.homebase.launcher.ui.dnd.DragLayer
+import com.homebase.launcher.ui.dnd.DragSession
+import com.homebase.launcher.ui.dnd.DropSpot
+import com.homebase.launcher.ui.dnd.DropTarget
+import com.homebase.launcher.ui.dnd.Hover
+import com.homebase.launcher.ui.dnd.dragAndDrop
+import com.homebase.launcher.ui.dnd.rememberDropTarget
 import com.homebase.launcher.ui.drawer.AppDrawer
 import com.homebase.launcher.ui.edit.EditModeBar
 import com.homebase.launcher.ui.folder.FolderPopupLayer
@@ -64,6 +82,8 @@ import com.homebase.launcher.ui.home.PageIndicatorHeight
 import com.homebase.launcher.ui.picker.AppPickerSheet
 import com.homebase.launcher.ui.popup.AppPopupLayer
 import com.homebase.launcher.ui.ring.OrbitRing
+import com.homebase.launcher.ui.ring.RingDragPreview
+import com.homebase.launcher.ui.ring.RingProbe
 import com.homebase.launcher.ui.ring.RingState
 import com.homebase.launcher.widgets.WidgetMenu
 import com.homebase.launcher.widgets.WidgetPage
@@ -81,6 +101,9 @@ private const val DrawerTravel = 0.4f
 
 /** Page size in edit mode, as a fraction of the normal page (One UI shrinks pages to show their outline). */
 private const val EditPageScale = 0.8f
+
+/** Holding a dragged item this close to a page's left or right edge turns the page. */
+private val DragEdgeZone = 24.dp
 
 @Composable
 fun HomeScreen(viewModel: HomeViewModel, homePresses: Flow<Unit>) {
@@ -101,6 +124,7 @@ fun HomeScreen(viewModel: HomeViewModel, homePresses: Flow<Unit>) {
 
     // Coming back from an app shows the home pages, not the drawer or a menu.
     LifecycleEventEffect(Lifecycle.Event.ON_STOP) {
+        ui.dnd.cancel()
         ui.drawer.snapClosed()
         ui.popup = null
         ui.widgetMenu = null
@@ -108,7 +132,7 @@ fun HomeScreen(viewModel: HomeViewModel, homePresses: Flow<Unit>) {
         ui.sheet = null
     }
 
-    BackHandler(enabled = ui.hasOverlay || ui.drawer.isOpen || ui.editMode) { ui.closeTop(scope) }
+    BackHandler(enabled = ui.hasOverlay || ui.drawer.isOpen || ui.editMode || ui.dnd.isActive) { ui.closeTop(scope) }
 
     HomeScreenContent(model = model, ui = ui, pagerState = pagerState, actions = actions)
 }
@@ -133,6 +157,25 @@ internal fun HomeScreenContent(
     val currentModel by rememberUpdatedState(model)
     val currentActions by rememberUpdatedState(actions)
 
+    // Drag and drop works on this screen's pages, dock and overlays (see DragController).
+    val dnd = ui.dnd
+    val context = LocalContext.current
+    val haptics = LocalHapticFeedback.current
+    val density = LocalDensity.current
+    DisposableEffect(dnd, scope) {
+        dnd.bind(scope)
+        onDispose { dnd.unbind() }
+    }
+    SideEffect {
+        dnd.model = model
+        dnd.actions = actions
+        dnd.pager = pagerState
+        dnd.haptics = haptics
+        dnd.toast = { message -> Toast.makeText(context, message, Toast.LENGTH_SHORT).show() }
+        dnd.iconPx = with(density) { HomeDimens.IconSize.toPx() }
+        dnd.edgeZonePx = with(density) { DragEdgeZone.toPx() }
+    }
+
     val gestures = remember(ui, scope) {
         object : HomeGestureCallbacks {
             override fun swipesEnabled() = ui.isHomeIdle && !ui.editMode
@@ -140,13 +183,14 @@ internal fun HomeScreenContent(
             override fun onSwipeUp(dy: Float) = ui.drawer.dragBy(-dy / (heightPx * DrawerTravel))
             override fun onSwipeUpEnd(velocityY: Float) = ui.drawer.release(scope, -velocityY / (heightPx * DrawerTravel))
             override fun onSwipeDown() {
-                if (currentModel.settings.swipeDownForNotifications) currentActions.expandNotifications()
+                if (currentModel.settings.swipeDownForNotifications && !ui.dnd.isActive) currentActions.expandNotifications()
             }
             override fun onLongPress(position: Offset) {
-                ui.editMode = true
+                if (!ui.dnd.isActive) ui.editMode = true
             }
             override fun onPinchIn() {
-                ui.editMode = true
+                // A second finger while dragging is ignored.
+                if (!ui.dnd.isActive) ui.editMode = true
             }
             override fun onTap(position: Offset) {
                 if (ui.editMode) ui.editMode = false
@@ -159,6 +203,8 @@ internal fun HomeScreenContent(
             modifier
                 .fillMaxSize()
                 .onSizeChanged { heightPx = it.height.toFloat().coerceAtLeast(1f) }
+                // Before the home gestures: once something is lifted they see none of the touch.
+                .dragAndDrop(dnd)
                 .homeGestures(claims, gestures),
         ) {
             HomeContent(
@@ -192,6 +238,7 @@ internal fun HomeScreenContent(
                 is SheetRequest.Widgets -> WidgetPicker(sheet, model, ui, actions)
                 null -> Unit
             }
+            DragLayer(dnd, Modifier.fillMaxSize())
         }
     }
 }
@@ -213,19 +260,33 @@ internal fun HomeContent(
         if (ui.editMode) ui.editMode = false else actions.launch(app, bounds)
     }
 
+    /** Opens [app]'s menu; moving the finger from here picks the app up (see DragController). */
+    fun menu(app: AppEntry, bounds: Rect, source: ItemSource, page: Int?) {
+        if (!ui.dnd.allowsLongPress()) return
+        ui.popup = AppPopupRequest(app, bounds, source)
+        ui.dnd.arm(DragItem.App(app), source, bounds, sourcePage = page)
+    }
+
+    val pages = remember { CoordinatesHolder() }
+    SideEffect { ui.dnd.pagesBounds = { pages.coordinates?.takeIf { it.isAttached }?.boundsInWindow() } }
+
     Column(modifier) {
         HomePager(
             pages = model.pages,
             pagerState = pagerState,
             onAppClick = ::open,
-            onAppLongClick = { page, app, bounds -> ui.popup = AppPopupRequest(app, bounds, ItemSource.Ring(page.spec.id)) },
+            onAppLongClick = { page, app, bounds -> menu(app, bounds, ItemSource.Ring(page.spec.id), page.spec.id) },
             onFrontChanged = { page, app -> actions.ringFrontChanged(page.spec.id, app.key) },
             badgeFor = model::badgeFor,
             badgeStyle = model.settings.badgeStyle,
             editProgress = { edit },
             widgetSlot = widgetSlot,
             widgetPage = widgetPage,
-            modifier = Modifier.weight(1f).fillMaxWidth(),
+            dnd = ui.dnd,
+            modifier = Modifier
+                .weight(1f)
+                .fillMaxWidth()
+                .onGloballyPositioned { pages.coordinates = it },
         )
         PageIndicator(pagerState, HomePages.PAGE_COUNT, Modifier.fillMaxWidth().height(PageIndicatorHeight))
         Box(Modifier.fillMaxWidth().height(DockHeight)) {
@@ -235,9 +296,10 @@ internal fun HomeContent(
                     badgeFor = model::badgeFor,
                     badgeStyle = model.settings.badgeStyle,
                     onClick = ::open,
-                    onLongClick = { slot, app, bounds -> ui.popup = AppPopupRequest(app, bounds, ItemSource.Dock(slot)) },
+                    onLongClick = { slot, app, bounds -> menu(app, bounds, ItemSource.Dock(slot), page = null) },
                     onEmptySlotClick = { slot -> ui.sheet = SheetRequest.PickApp(PickPurpose.DockSlot(slot)) },
                     modifier = Modifier.fillMaxSize().graphicsLayer { alpha = 1f - edit },
+                    dnd = ui.dnd,
                 )
             }
             if (edit > 0f) {
@@ -270,6 +332,7 @@ internal fun HomePager(
     editProgress: () -> Float = { 0f },
     widgetSlot: @Composable (Modifier) -> Unit = {},
     widgetPage: @Composable () -> Unit = {},
+    dnd: DragController? = null,
 ) {
     var fullWidth by remember { mutableIntStateOf(0) }
     val edit = editProgress()
@@ -280,6 +343,8 @@ internal fun HomePager(
         state = pagerState,
         beyondViewportPageCount = HomePages.PAGE_COUNT - 1, // keep every ring's rotation alive
         contentPadding = PaddingValues(horizontal = sidePadding),
+        // While something is dragged, only holding it at an edge turns the page.
+        userScrollEnabled = dnd?.isActive != true,
         modifier = modifier.onSizeChanged { fullWidth = it.width },
     ) { pageIndex ->
         Box(
@@ -297,6 +362,8 @@ internal fun HomePager(
                     badgeFor = badgeFor,
                     badgeStyle = badgeStyle,
                     widgetSlot = widgetSlot,
+                    dnd = dnd,
+                    pageIndex = pageIndex,
                 )
             } else {
                 widgetPage()
@@ -340,6 +407,8 @@ private fun RingPage(
     badgeFor: (AppEntry) -> Int,
     badgeStyle: BadgeStyle,
     widgetSlot: @Composable (Modifier) -> Unit,
+    dnd: DragController? = null,
+    pageIndex: Int = page.spec.id,
 ) {
     val ringState = remember { RingState() }
     val keys = remember(page.apps) { page.apps.map { it.key } }
@@ -349,6 +418,17 @@ private fun RingPage(
         val saved = keys.indexOf(page.frontKey)
         if (saved >= 0 && saved != ringState.frontIndex(keys.size)) ringState.snapTo(saved)
     }
+
+    // Drag and drop: apps dropped here go between the two apps nearest the finger.
+    val probe = remember { RingProbe() }
+    val target = rememberDropTarget(dnd) { RingDropTarget(probe) }
+    SideEffect {
+        target.pageId = page.spec.id
+        target.pageIndex = pageIndex
+        target.maxApps = page.spec.maxApps
+        target.keys = keys
+    }
+    val preview = dnd?.let { ringDragPreview(it, page.spec.id, keys) }
 
     Column(Modifier.fillMaxSize()) {
         if (page.spec.hasWidgetSlot) {
@@ -369,7 +449,47 @@ private fun RingPage(
             onFrontChanged = { index -> page.apps.getOrNull(index)?.let(onFrontChanged) },
             badgeFor = badgeFor,
             badgeStyle = badgeStyle,
+            dragPreview = preview,
+            probe = probe,
             modifier = Modifier.weight(1f).fillMaxWidth(),
         )
     }
+}
+
+/** What ring [pageId] shows of the drag in progress: the app lifted from it, the gap where one would go. */
+private fun ringDragPreview(dnd: DragController, pageId: Int, keys: List<String>): RingDragPreview? {
+    val session = dnd.session ?: return null
+    val spot = (dnd.hover as? Hover.Drop)?.spot as? DropSpot.Ring
+    val gap = spot?.takeIf { it.pageId == pageId }?.index
+    val ref = session.item.ref
+    // An app already on this ring (dragged from elsewhere) moves rather than shows twice.
+    val lifted = ref.takeIf { session.source == ItemSource.Ring(pageId) || (gap != null && ref in keys) }
+    return if (lifted != null || gap != null) RingDragPreview(lifted, gap) else null
+}
+
+/** A ring as a drop target: apps only, while it has room (or the app is already on it). */
+private class RingDropTarget(private val probe: RingProbe) : DropTarget(DropTarget.PRIORITY_PAGE) {
+    var pageId = 0
+    var pageIndex = 0
+    var maxApps = 0
+    var keys: List<String> = emptyList()
+
+    override val page: Int get() = pageIndex
+
+    override fun bounds() = probe.bounds()
+
+    override fun hoverAt(p: Offset, session: DragSession): Hover {
+        if (session.item !is DragItem.App) return Hover.Refuse(R.string.dnd_ring_apps_only)
+        val ref = session.item.ref
+        val onRing = session.source == ItemSource.Ring(pageId) || ref in keys
+        if (!onRing && keys.size >= maxApps) return Hover.Refuse(R.string.dnd_no_room_ring)
+        val index = probe.insertIndexAt(p, ref.takeIf { onRing }) ?: return Hover.Refuse(null)
+        return Hover.Drop(DropSpot.Ring(pageId, index))
+    }
+
+    override fun landing(spot: DropSpot, session: DragSession): Rect? = probe.gapBounds()
+}
+
+private class CoordinatesHolder {
+    var coordinates: LayoutCoordinates? = null
 }

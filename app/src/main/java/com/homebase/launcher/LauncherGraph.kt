@@ -5,6 +5,7 @@ import android.content.Context
 import com.homebase.launcher.data.AppRepository
 import com.homebase.launcher.data.BadgeRepository
 import com.homebase.launcher.data.LayoutStore
+import com.homebase.launcher.data.MoveJournal
 import com.homebase.launcher.data.RingStore
 import com.homebase.launcher.data.SettingsStore
 import kotlinx.coroutines.CoroutineScope
@@ -22,7 +23,10 @@ class LauncherGraph private constructor(context: Context) {
     val scope: CoroutineScope = CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate)
 
     val apps: AppRepository by lazy { AppRepository(this.context, scope) }
-    val rings: RingStore by lazy { RingStore(this.context, HomePages.rings.map { it.id }) }
+    val rings: RingStore by lazy {
+        // A drag and drop cut short by the process dying is finished before anyone reads the rings.
+        RingStore(this.context, HomePages.rings.map { it.id }).also { MoveJournal.recover(layout, it) }
+    }
     val layout: LayoutStore by lazy { LayoutStore(this.context) }
     val settings: SettingsStore by lazy { SettingsStore(this.context) }
     val badges: BadgeRepository by lazy { BadgeRepository() }

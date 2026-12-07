@@ -4,6 +4,8 @@ import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Rect
 import kotlin.math.PI
 import kotlin.math.abs
+import kotlin.math.atan2
+import kotlin.math.ceil
 import kotlin.math.cos
 import kotlin.math.max
 import kotlin.math.min
@@ -50,8 +52,13 @@ class RingGeometry(
 
     fun depth(index: Int, position: Float): Float = cos((index - position) * step)
 
-    fun transform(index: Int, position: Float): RingItemTransform {
-        val angle = (index - position) * step
+    fun transform(index: Int, position: Float): RingItemTransform = transformAtAngle((index - position) * step)
+
+    /**
+     * Where something [angle] radians round the ring from the front is drawn (positive is towards
+     * the next app). Used while dragging, when apps make room at angles between the usual slots.
+     */
+    fun transformAtAngle(angle: Float): RingItemTransform {
         val lx = rx * sin(angle)
         val ly = ry * cos(angle) // front of the ring is lower on screen
         val depth = cos(angle)
@@ -106,6 +113,23 @@ class RingGeometry(
             }
         }
         return best
+    }
+
+    /** The angle round the ring from the front (as in [transformAtAngle]) of the point [p], in (-PI, PI]. */
+    fun angleAt(p: Offset): Float {
+        val local = toLocal(p)
+        if (rx <= 0f || ry <= 0f) return 0f
+        return atan2(local.x / rx, local.y / ry)
+    }
+
+    /**
+     * Where an app dropped at [p] goes when the ring shows [position]: the index in the ring
+     * (0 until [count]) of the app it would go in front of (the one after the gap it falls in).
+     */
+    fun insertionIndexAt(p: Offset, position: Float): Int {
+        if (count == 0) return 0
+        val u = position + angleAt(p) / step
+        return Math.floorMod(ceil(u).toInt(), count)
     }
 
     private fun toLocal(p: Offset): Offset {

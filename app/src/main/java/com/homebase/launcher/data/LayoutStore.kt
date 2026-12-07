@@ -109,6 +109,23 @@ class LayoutStore(context: Context) {
         prefs.edit { putString(KEY, encode(layout).toString()) }
     }
 
+    /**
+     * Sets [layout] and saves it together with [journal] (the ring changes of the same move) in
+     * one write that reaches the disk before this returns. See [MoveJournal].
+     */
+    fun replaceWithJournal(layout: HomeLayout, journal: String) {
+        _state.value = layout
+        val saved = prefs.edit().putString(KEY, encode(layout).toString()).putString(JOURNAL, journal).commit()
+        if (!saved) Log.w(TAG, "Couldn't save layout")
+    }
+
+    /** Ring changes saved by [replaceWithJournal] that the rings file may not have yet. */
+    fun journal(): String? = prefs.getString(JOURNAL, null)
+
+    fun clearJournal() {
+        prefs.edit { remove(JOURNAL) }
+    }
+
     private fun load(): HomeLayout {
         val raw = prefs.getString(KEY, null) ?: return HomeLayout()
         return try {
@@ -122,6 +139,7 @@ class LayoutStore(context: Context) {
     private companion object {
         const val TAG = "LayoutStore"
         const val KEY = "layout.v1"
+        const val JOURNAL = "layout.v1.ringJournal"
 
         fun encode(l: HomeLayout) = JSONObject().apply {
             put("initialized", l.initialized)

@@ -1,5 +1,6 @@
 package com.homebase.launcher.widgets
 
+import android.content.Context
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
@@ -13,18 +14,29 @@ import androidx.compose.foundation.layout.wrapContentSize
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.SideEffect
 import androidx.compose.runtime.key
 import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.drawBehind
+import androidx.compose.ui.geometry.CornerRadius
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.geometry.Rect
+import androidx.compose.ui.geometry.Size
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.ColorFilter
+import androidx.compose.ui.graphics.ImageBitmap
+import androidx.compose.ui.graphics.asImageBitmap
+import androidx.compose.ui.graphics.drawscope.Stroke
+import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.layout.Layout
 import androidx.compose.ui.layout.LayoutCoordinates
 import androidx.compose.ui.layout.boundsInWindow
-import androidx.compose.ui.layout.onGloballyPositioned
-import androidx.compose.ui.graphics.ColorFilter
-import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.layout.Layout
 import androidx.compose.ui.layout.layoutId
+import androidx.compose.ui.layout.onGloballyPositioned
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.stringResource
@@ -33,8 +45,11 @@ import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.Constraints
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import androidx.core.view.drawToBitmap
+import com.homebase.launcher.HomePages
 import com.homebase.launcher.R
 import com.homebase.launcher.data.GridItem
+import com.homebase.launcher.data.GridMath
 import com.homebase.launcher.ui.AppPopupRequest
 import com.homebase.launcher.ui.FolderRequest
 import com.homebase.launcher.ui.GridContent
@@ -47,8 +62,19 @@ import com.homebase.launcher.ui.SheetRequest
 import com.homebase.launcher.ui.WidgetMenuRequest
 import com.homebase.launcher.ui.WidgetTarget
 import com.homebase.launcher.ui.components.AppIcon
+import com.homebase.launcher.ui.components.HomeDimens
 import com.homebase.launcher.ui.components.HomeLabelStyle
+import com.homebase.launcher.ui.dnd.DragController
+import com.homebase.launcher.ui.dnd.DragItem
+import com.homebase.launcher.ui.dnd.DragSession
+import com.homebase.launcher.ui.dnd.DropSpot
+import com.homebase.launcher.ui.dnd.DropTarget
+import com.homebase.launcher.ui.dnd.Hover
+import com.homebase.launcher.ui.dnd.dropTarget
+import com.homebase.launcher.ui.dnd.rememberDropTarget
+import com.homebase.launcher.ui.folder.FolderColors
 import com.homebase.launcher.ui.folder.FolderIcon
+import kotlin.math.floor
 import kotlin.math.roundToInt
 
 /**
@@ -57,6 +83,10 @@ import kotlin.math.roundToInt
  *
  * Apps: tap opens, long press opens the app menu. Folders: tap opens. Widgets: long press opens the
  * widget menu. An empty page says how to add widgets (and tapping the hint opens the picker).
+ *
+ * Drag and drop: after a long press, moving the finger picks an app, folder or widget up. Dropped
+ * items need free cells (a translucent outline shows where they'd go); an app dropped onto an app
+ * makes a folder of the two, onto a folder joins it.
  */
 @Composable
 fun WidgetPage(model: HomeModel, ui: HomeUiState, actions: HomeActions, modifier: Modifier = Modifier) {
@@ -67,9 +97,27 @@ fun WidgetPage(model: HomeModel, ui: HomeUiState, actions: HomeActions, modifier
     val columns = model.settings.gridColumns.coerceAtLeast(1)
     val rows = model.settings.gridRows.coerceAtLeast(1)
     val density = LocalDensity.current
+    val dnd = ui.dnd
+
+    val target = rememberDropTarget(dnd) { GridDropTarget(dnd) }
+    val iconPx = with(density) { HomeDimens.IconSize.toPx() }
+    val itemPx = with(density) { (HomeDimens.IconSize + HomeDimens.LabelGap).toPx() + HomeDimens.LabelLineHeight.toPx() }
+    val insetX = with(density) { WidgetGrid.WidgetInsetX.toPx() }
+    val insetY = with(density) { WidgetGrid.WidgetInsetY.toPx() }
+    val corner = with(density) { 20.dp.toPx() }
+    val stroke = with(density) { 1.5.dp.toPx() }
+    SideEffect {
+        target.columns = columns
+        target.rows = rows
+        target.items = model.grid
+        target.iconPx = iconPx
+        target.itemPx = itemPx
+        target.insetX = insetX
+        target.insetY = insetY
+    }
 
     Box(modifier) {
-        if (model.grid.isEmpty()) {
+        if (model.grid.isEmpty() && dnd.session == null) {
             EmptyPageHint(
                 onClick = { ui.sheet = SheetRequest.Widgets(WidgetTarget.PAGE) },
                 modifier = Modifier.align(Alignment.Center),
@@ -79,7 +127,12 @@ fun WidgetPage(model: HomeModel, ui: HomeUiState, actions: HomeActions, modifier
             content = {
                 model.grid.forEach { gi ->
                     key(gi.item.id) {
-                        Box(Modifier.layoutId(gi.item)) { GridCell(gi, model, ui, actions, host) }
+                        Box(
+                            Modifier
+                                .layoutId(gi.item)
+                                // The item being dragged leaves its cells empty.
+                                .graphicsLayer { alpha = if (dnd.session?.source == ItemSource.Grid(gi.item.id)) 0f else 1f },
+                        ) { GridCell(gi, model, ui, actions, host) }
                     }
                 }
             },
@@ -90,7 +143,33 @@ fun WidgetPage(model: HomeModel, ui: HomeUiState, actions: HomeActions, modifier
                     end = WidgetGrid.PagePaddingX,
                     top = WidgetGrid.PagePaddingTop,
                     bottom = WidgetGrid.PagePaddingBottom,
-                ),
+                )
+                .dropTarget(target)
+                .drawBehind {
+                    // Where the dragged item would go: its cells outlined, or the app or folder it would join.
+                    val hover = dnd.hover as? Hover.Drop ?: return@drawBehind
+                    val cell = hover.spot as? DropSpot.Cell ?: return@drawBehind
+                    val session = dnd.session ?: return@drawBehind
+                    val cw = size.width / columns
+                    val ch = size.height / rows
+                    if (hover.merge) {
+                        val tile = iconPx * 1.22f
+                        val cx = (cell.x + 0.5f) * cw
+                        val cy = cell.y * ch + (ch - itemPx) / 2f + iconPx / 2f
+                        drawRoundRect(
+                            color = FolderColors.of(0),
+                            topLeft = Offset(cx - tile / 2f, cy - tile / 2f),
+                            size = Size(tile, tile),
+                            cornerRadius = CornerRadius(tile * 0.3f),
+                        )
+                    } else {
+                        val (sx, sy) = target.spanOf(session.item)
+                        val topLeft = Offset(cell.x * cw + insetX / 2f, cell.y * ch + insetY / 2f)
+                        val area = Size(sx * cw - insetX, sy * ch - insetY)
+                        drawRoundRect(Color.White.copy(alpha = 0.16f), topLeft, area, CornerRadius(corner))
+                        drawRoundRect(Color.White.copy(alpha = 0.6f), topLeft, area, CornerRadius(corner), style = Stroke(stroke))
+                    }
+                },
         ) { measurables, constraints ->
             val cellW = constraints.maxWidth / columns.toFloat()
             val cellH = constraints.maxHeight / rows.toFloat()
@@ -111,11 +190,18 @@ fun WidgetPage(model: HomeModel, ui: HomeUiState, actions: HomeActions, modifier
 @Composable
 private fun GridCell(gi: GridItemUi, model: HomeModel, ui: HomeUiState, actions: HomeActions, host: WidgetHost) {
     val item = gi.item
+    val context = LocalContext.current
+    val source = ItemSource.Grid(item.id)
     when (val content = gi.content) {
         is GridContent.App -> AppIcon(
             app = content.app,
             onClick = { bounds -> if (ui.editMode) ui.editMode = false else actions.launch(content.app, bounds) },
-            onLongClick = { bounds -> ui.popup = AppPopupRequest(content.app, bounds, ItemSource.Grid(item.id)) },
+            onLongClick = { bounds ->
+                if (ui.dnd.allowsLongPress()) {
+                    ui.popup = AppPopupRequest(content.app, bounds, source)
+                    ui.dnd.arm(DragItem.App(content.app), source, bounds, sourcePage = HomePages.WIDGET_PAGE)
+                }
+            },
             badge = model.badgeFor(content.app),
             badgeStyle = model.settings.badgeStyle,
             modifier = Modifier.fillMaxSize().wrapContentSize(Alignment.Center),
@@ -123,9 +209,10 @@ private fun GridCell(gi: GridItemUi, model: HomeModel, ui: HomeUiState, actions:
         is GridContent.FolderContent -> FolderIcon(
             folder = content.folder,
             onClick = { bounds ->
-                if (ui.editMode) ui.editMode = false else ui.folder = FolderRequest(content.folder.id, bounds, ItemSource.Grid(item.id))
+                if (ui.editMode) ui.editMode = false else ui.folder = FolderRequest(content.folder.id, bounds, source)
             },
-            onLongClick = null,
+            // No menu: a long press only picks the folder up when the finger then moves.
+            onLongClick = { bounds -> ui.dnd.arm(DragItem.Folder(content.folder), source, bounds, sourcePage = HomePages.WIDGET_PAGE) },
             badge = model.badgeFor(content.folder),
             badgeStyle = model.settings.badgeStyle,
             modifier = Modifier.fillMaxSize().wrapContentSize(Alignment.Center),
@@ -140,6 +227,13 @@ private fun GridCell(gi: GridItemUi, model: HomeModel, ui: HomeUiState, actions:
                     onLongPress = { bounds ->
                         val anchor = cell.coordinates?.takeIf { it.isAttached }?.boundsInWindow() ?: bounds
                         ui.widgetMenu = WidgetMenuRequest(item.id, content.appWidgetId, anchor)
+                        val picture = snapshot(host, context, content.appWidgetId)
+                        ui.dnd.arm(
+                            DragItem.Widget(content.appWidgetId, item.spanX, item.spanY, picture),
+                            source,
+                            bounds,
+                            sourcePage = HomePages.WIDGET_PAGE,
+                        )
                     },
                     host = host,
                     modifier = Modifier
@@ -148,6 +242,84 @@ private fun GridCell(gi: GridItemUi, model: HomeModel, ui: HomeUiState, actions:
                 )
             }
         }
+    }
+}
+
+/** A picture of a widget as it shows now, for dragging it; null if it can't be drawn. */
+private fun snapshot(host: WidgetHost, context: Context, appWidgetId: Int): ImageBitmap? {
+    val view = host.view(context, appWidgetId)
+    if (!view.isLaidOut || view.width <= 0 || view.height <= 0) return null
+    return runCatching { view.drawToBitmap().asImageBitmap() }.getOrNull()
+}
+
+/**
+ * The widget page's grid as a drop target. An app or folder goes in the cell under the finger;
+ * a widget keeps its size, at the cells nearest where its picture is. Items need free cells,
+ * except an app dropped onto an app (a new folder) or onto a folder (it joins).
+ */
+private class GridDropTarget(private val dnd: DragController) : DropTarget(DropTarget.PRIORITY_PAGE) {
+    var columns = 4
+    var rows = 6
+    var items: List<GridItemUi> = emptyList()
+    var iconPx = 0f
+    /** Icon, gap and one label line: an app or folder as it sits centred in its cell. */
+    var itemPx = 0f
+    var insetX = 0f
+    var insetY = 0f
+
+    override val page: Int get() = HomePages.WIDGET_PAGE
+
+    fun spanOf(item: DragItem): Pair<Int, Int> =
+        if (item is DragItem.Widget) item.spanX.coerceIn(1, columns) to item.spanY.coerceIn(1, rows) else 1 to 1
+
+    private fun grid(): Pair<LayoutCoordinates, Size>? {
+        val c = coordinates?.takeIf { it.isAttached } ?: return null
+        return c to Size(c.size.width / columns.toFloat(), c.size.height / rows.toFloat())
+    }
+
+    override fun hoverAt(p: Offset, session: DragSession): Hover? {
+        val (c, cell) = grid() ?: return null
+        val (sx, sy) = spanOf(session.item)
+        val x: Int
+        val y: Int
+        if (sx == 1 && sy == 1) {
+            val local = c.windowToLocal(p)
+            x = floor(local.x / cell.width).toInt().coerceIn(0, columns - 1)
+            y = floor(local.y / cell.height).toInt().coerceIn(0, rows - 1)
+        } else {
+            // A widget goes where its picture's top-left corner is nearest a cell corner.
+            val size = dnd.liftedSize(session)
+            val corner = c.windowToLocal(p - Offset(session.grab.x * size.width, session.grab.y * size.height))
+            x = (corner.x / cell.width).roundToInt().coerceIn(0, columns - sx)
+            y = (corner.y / cell.height).roundToInt().coerceIn(0, rows - sy)
+        }
+        val others = items.filter { it.item.id != (session.source as? ItemSource.Grid)?.itemId }
+        if (GridMath.isFree(others.map { it.item }, columns, rows, x, y, sx, sy)) return Hover.Drop(DropSpot.Cell(x, y))
+        if (session.item is DragItem.App) {
+            val onto = others.firstOrNull { it.item.overlaps(x, y, 1, 1) }
+            val joins = when (val content = onto?.content) {
+                is GridContent.App -> onto.item.spanX == 1 && onto.item.spanY == 1 && content.app.key != session.item.ref
+                is GridContent.FolderContent -> session.source != ItemSource.InFolder(content.folder.id)
+                else -> false
+            }
+            if (joins) return Hover.Drop(DropSpot.Cell(x, y), merge = true)
+        }
+        // Taken: it flies back.
+        return Hover.Refuse(null)
+    }
+
+    override fun landing(spot: DropSpot, session: DragSession): Rect? {
+        val at = spot as? DropSpot.Cell ?: return null
+        val (c, cell) = grid() ?: return null
+        val (sx, sy) = spanOf(session.item)
+        val local = if (session.item is DragItem.Widget) {
+            Rect(at.x * cell.width + insetX, at.y * cell.height + insetY, (at.x + sx) * cell.width - insetX, (at.y + sy) * cell.height - insetY)
+        } else {
+            val cx = (at.x + 0.5f) * cell.width
+            val top = at.y * cell.height + (cell.height - itemPx) / 2f
+            Rect(cx - iconPx / 2f, top, cx + iconPx / 2f, top + iconPx)
+        }
+        return Rect(c.localToWindow(local.topLeft), c.localToWindow(local.bottomRight))
     }
 }
 

@@ -100,6 +100,10 @@ class AppHomeActions(
     override fun drawerSearchStore(query: String) =
         com.homebase.launcher.ui.drawer.DrawerIntents.searchStore(context, query)
 
+    // ---- Drag and drop (owned by ui/dnd) ----
+    override fun moveItem(ref: String, from: com.homebase.launcher.ui.ItemSource, to: com.homebase.launcher.ui.dnd.DropSpot) =
+        viewModel.moveItem(ref, from, to)
+
     // ---- Settings and system ----
     override fun expandNotifications() {
         SystemActions.expandNotifications(context)

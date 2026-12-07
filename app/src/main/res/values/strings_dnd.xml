@@ -1,0 +1,7 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <!-- Drag and drop on the Home screen (the Remove, Uninstall and Add to Home targets reuse the popup_ strings) -->
+    <string name="dnd_layout_locked">Home screen layout is locked.</string>
+    <string name="dnd_no_room_ring">No more room on this ring.</string>
+    <string name="dnd_ring_apps_only">Only apps can go on the ring.</string>
+</resources>

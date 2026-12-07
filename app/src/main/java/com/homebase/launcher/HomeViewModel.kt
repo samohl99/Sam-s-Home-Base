@@ -19,6 +19,9 @@ import com.homebase.launcher.ui.FolderUi
 import com.homebase.launcher.ui.GridContent
 import com.homebase.launcher.ui.GridItemUi
 import com.homebase.launcher.ui.HomeModel
+import com.homebase.launcher.ui.ItemSource
+import com.homebase.launcher.ui.dnd.DropSpot
+import com.homebase.launcher.ui.dnd.MoveResult
 import java.text.Collator
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.SharingStarted
@@ -104,9 +107,12 @@ class HomeViewModel(application: Application) : AndroidViewModel(application) {
     }
 
     fun ringRemove(pageId: Int, key: String) {
+        // The ring doesn't turn: the app that slides into the removed one's place comes to the front.
+        val shown = model.value.pages.firstOrNull { it.spec.id == pageId }?.apps.orEmpty().map { it.key }
         rings.update(pageId) { ring ->
             val r = ring ?: SavedRing(emptyList(), null)
-            r.copy(keys = r.keys - key, frontKey = if (r.frontKey == key) null else r.frontKey)
+            val front = if (r.frontKey != key) r.frontKey else shown.getOrNull(shown.indexOf(key) + 1) ?: shown.firstOrNull { it != key }
+            r.copy(keys = r.keys - key, frontKey = front)
         }
     }
 
@@ -241,6 +247,28 @@ class HomeViewModel(application: Application) : AndroidViewModel(application) {
         if (!order.remove(ref)) return
         order.add(toIndex.coerceIn(0, order.size), ref)
         layoutStore.update { l -> l.copy(drawerOrder = order, drawerSort = DrawerSort.CUSTOM) }
+    }
+
+    // ---- Drag and drop ----
+
+    private val moves = HomeMoves(layoutStore, rings)
+
+    /**
+     * Moves [ref] (app key, folder id or widget ref) from [from] to [to] in one step, saved so it's
+     * never lost or doubled even if the process dies halfway (see [HomeMoves], [LayoutMoves]).
+     * Refused while the home screen layout is locked.
+     */
+    fun moveItem(ref: String, from: ItemSource, to: DropSpot): MoveResult {
+        val settings = settingsStore.state.value
+        if (settings.lockLayout) return MoveResult.REFUSED
+        val shown = graph.apps.apps.value.orEmpty().mapNotNullTo(HashSet()) { app -> app.key.takeIf { it !in settings.hiddenApps } }
+        val ctx = LayoutMoves.Context(
+            shown = shown,
+            columns = settings.gridColumns,
+            rows = settings.gridRows,
+            folderName = getApplication<Application>().getString(R.string.drawer_new_folder),
+        )
+        return moves.move(ref, from, to, ctx)
     }
 
     // ---- Settings ----

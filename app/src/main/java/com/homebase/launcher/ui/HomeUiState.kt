@@ -12,6 +12,7 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.geometry.Rect
 import com.homebase.launcher.data.AppEntry
+import com.homebase.launcher.ui.dnd.DragController
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.launch
@@ -68,6 +69,9 @@ sealed interface SheetRequest {
 class HomeUiState {
     val drawer = DrawerTransition()
 
+    /** Drag and drop of apps, folders and widgets (see [DragController]). */
+    val dnd = DragController(this)
+
     var editMode by mutableStateOf(false)
     var popup by mutableStateOf<AppPopupRequest?>(null)
     var widgetMenu by mutableStateOf<WidgetMenuRequest?>(null)
@@ -77,12 +81,16 @@ class HomeUiState {
     /** A menu, folder or sheet is open. */
     val hasOverlay: Boolean get() = popup != null || widgetMenu != null || folder != null || sheet != null
 
-    /** Only the home pages are showing, so home gestures (swipe up/down, long press, pinch) are live. */
-    val isHomeIdle: Boolean get() = !hasOverlay && !drawer.isVisible
+    /**
+     * Only the home pages are showing and nothing is being dragged, so home gestures (swipe
+     * up/down, long press, pinch) are live.
+     */
+    val isHomeIdle: Boolean get() = !hasOverlay && !drawer.isVisible && !dnd.isActive
 
     /** Closes the top-most open thing (back button). Returns false when nothing was open. */
     fun closeTop(scope: CoroutineScope): Boolean {
         when {
+            dnd.isActive -> dnd.cancel()
             sheet != null -> sheet = null
             popup != null -> popup = null
             widgetMenu != null -> widgetMenu = null
@@ -96,7 +104,8 @@ class HomeUiState {
 
     /** Closes everything (home button). Returns false when nothing was open. */
     fun closeAll(scope: CoroutineScope): Boolean {
-        val anything = hasOverlay || drawer.isVisible || editMode
+        val anything = hasOverlay || drawer.isVisible || editMode || dnd.isActive
+        dnd.cancel()
         sheet = null
         popup = null
         widgetMenu = null
