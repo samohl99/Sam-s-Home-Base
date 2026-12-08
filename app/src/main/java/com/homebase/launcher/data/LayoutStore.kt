@@ -10,6 +10,7 @@ import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.update
 import org.json.JSONArray
+import org.json.JSONException
 import org.json.JSONObject
 
 /**
@@ -34,6 +35,11 @@ data class HomeLayout(
     val gridItems: List<GridItem> = emptyList(),
     /** The widget in page 1's slot above the ring, if any. */
     val slotWidgetId: Int? = null,
+    /**
+     * Part of the saved layout couldn't be read this time (see [LayoutStore]); never saved. While
+     * it's set, unused widget ids aren't freed: the unreadable part may still use some.
+     */
+    val loadFailed: Boolean = false,
 ) {
     /** Folders that live in the app drawer (their apps don't show on their own there). */
     val drawerFolderIds: Set<String> get() = drawerOrder.filterTo(HashSet()) { Refs.isFolder(it) }
@@ -94,7 +100,7 @@ object GridMath {
 /** Saves [HomeLayout] as JSON in SharedPreferences. */
 class LayoutStore(context: Context) {
 
-    private val prefs = context.getSharedPreferences("layout", Context.MODE_PRIVATE)
+    private val prefs = context.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
 
     private val _state = MutableStateFlow(load())
     val state: StateFlow<HomeLayout> = _state.asStateFlow()
@@ -126,22 +132,42 @@ class LayoutStore(context: Context) {
         prefs.edit { remove(JOURNAL) }
     }
 
+    /**
+     * The saved layout. What can't be read (a bad folder or widget page item, or the whole text)
+     * is skipped instead of starting from scratch: the rest is kept, the saved text is copied to
+     * [BACKUP_KEY] first, first-run defaults aren't filled in over it ([HomeLayout.initialized])
+     * and [HomeLayout.loadFailed] is set. No saved layout at all (a fresh install) starts empty.
+     */
     private fun load(): HomeLayout {
         val raw = prefs.getString(KEY, null) ?: return HomeLayout()
-        return try {
-            decode(JSONObject(raw))
+        val problems = ArrayList<String>()
+        val layout = try {
+            decode(JSONObject(raw), problems)
         } catch (e: Exception) {
-            Log.w(TAG, "Unreadable layout; starting fresh", e)
+            problems += "unreadable: $e"
             HomeLayout()
         }
+        if (problems.isEmpty()) return layout
+        Log.w(TAG, "Couldn't read all of the saved layout (copied to $BACKUP_KEY): ${problems.joinToString("; ")}")
+        // The first copy is kept: it's the one with the most in it.
+        if (!prefs.contains(BACKUP_KEY)) prefs.edit { putString(BACKUP_KEY, raw) }
+        return layout.copy(initialized = true, loadFailed = true)
     }
 
-    private companion object {
-        const val TAG = "LayoutStore"
-        const val KEY = "layout.v1"
-        const val JOURNAL = "layout.v1.ringJournal"
+    companion object {
+        /** The SharedPreferences file and keys (tests write broken layouts with them). */
+        internal const val PREFS = "layout"
+        internal const val KEY = "layout.v1"
+        internal const val BACKUP_KEY = "layout.v1.bad"
 
-        fun encode(l: HomeLayout) = JSONObject().apply {
+        /** Version of the saved JSON; a layout saved without one is version 1. */
+        internal const val VERSION = 1
+
+        private const val TAG = "LayoutStore"
+        private const val JOURNAL = "layout.v1.ringJournal"
+
+        private fun encode(l: HomeLayout) = JSONObject().apply {
+            put("version", VERSION)
             put("initialized", l.initialized)
             put("dock", JSONArray().apply { l.dock.forEach { put(it ?: JSONObject.NULL) } })
             put("folders", JSONArray().apply {
@@ -171,28 +197,53 @@ class LayoutStore(context: Context) {
             l.slotWidgetId?.let { put("slotWidget", it) }
         }
 
-        fun decode(o: JSONObject): HomeLayout {
-            val dock = o.optJSONArray("dock")?.let { a ->
-                List(HomeLayout.DOCK_SLOTS) { i -> if (i < a.length() && !a.isNull(i)) a.getString(i) else null }
-            } ?: List(HomeLayout.DOCK_SLOTS) { null }
-            val folders = o.optJSONArray("folders")?.objects()?.map { f ->
-                Folder(f.getString("id"), f.optString("name"), f.optInt("color"), f.optJSONArray("keys")?.strings().orEmpty())
-            }.orEmpty().associateBy { it.id }
-            val grid = o.optJSONArray("grid")?.objects()?.map { g ->
+        /**
+         * Reads [encode]'s JSON entry by entry: a folder or widget page item that can't be read is
+         * skipped, and every problem is noted in [problems]. A newer version's layout is read as
+         * far as this version understands it, and noted too.
+         */
+        private fun decode(o: JSONObject, problems: MutableList<String>): HomeLayout {
+            val version = o.optInt("version", 1)
+            if (version > VERSION) problems += "saved by a newer version ($version)"
+            val dock = read(problems, "dock", List(HomeLayout.DOCK_SLOTS) { null }) {
+                o.array("dock")?.let { a -> List(HomeLayout.DOCK_SLOTS) { i -> if (i < a.length() && !a.isNull(i)) a.getString(i) else null } }
+            }
+            val folders = o.each(problems, "folders") { f ->
+                Folder(f.getString("id"), f.optString("name"), f.optInt("color"), f.array("keys")?.strings().orEmpty())
+            }.associateBy { it.id }
+            val grid = o.each(problems, "grid") { g ->
                 GridItem(g.getString("id"), g.getString("ref"), g.getInt("x"), g.getInt("y"), g.optInt("w", 1), g.optInt("h", 1))
-            }.orEmpty()
+            }
             return HomeLayout(
                 initialized = o.optBoolean("initialized"),
                 dock = dock,
                 folders = folders,
-                drawerOrder = o.optJSONArray("drawerOrder")?.strings().orEmpty(),
+                drawerOrder = read(problems, "drawerOrder", emptyList()) { o.array("drawerOrder")?.strings() },
                 drawerSort = runCatching { DrawerSort.valueOf(o.optString("drawerSort")) }.getOrDefault(DrawerSort.CUSTOM),
                 gridItems = grid,
-                slotWidgetId = if (o.has("slotWidget")) o.getInt("slotWidget") else null,
+                slotWidgetId = read(problems, "slotWidget", null) { if (o.has("slotWidget")) o.getInt("slotWidget") else null },
             )
         }
 
-        fun JSONArray.strings(): List<String> = List(length()) { getString(it) }
-        fun JSONArray.objects(): List<JSONObject> = List(length()) { getJSONObject(it) }
+        /** [block]'s value ([fallback] when it's null), or [fallback] noted in [problems] when it can't be read. */
+        private fun <T> read(problems: MutableList<String>, what: String, fallback: T, block: () -> T?): T = try {
+            block() ?: fallback
+        } catch (e: JSONException) {
+            problems += "$what: ${e.message}"
+            fallback
+        }
+
+        /** The array [name], or null when it's missing; anything else there can't be read. */
+        private fun JSONObject.array(name: String): JSONArray? = if (isNull(name)) null else getJSONArray(name)
+
+        /** Each object of the array [name], read by [block]; one that can't be read is skipped and noted. */
+        private fun <T : Any> JSONObject.each(problems: MutableList<String>, name: String, block: (JSONObject) -> T): List<T> {
+            val items = read<JSONArray?>(problems, name, null) { array(name) } ?: return emptyList()
+            return (0 until items.length()).mapNotNull { i ->
+                read<T?>(problems, "$name[$i]", null) { block(items.getJSONObject(i)) }
+            }
+        }
+
+        private fun JSONArray.strings(): List<String> = List(length()) { getString(it) }
     }
 }

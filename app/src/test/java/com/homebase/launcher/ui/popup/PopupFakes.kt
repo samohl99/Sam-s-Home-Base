@@ -27,23 +27,28 @@ import androidx.compose.ui.test.onAllNodesWithContentDescription
 import androidx.compose.ui.test.onAllNodesWithText
 import androidx.compose.ui.unit.dp
 import com.homebase.launcher.HomePages
+import com.homebase.launcher.LayoutMoves
+import com.homebase.launcher.LayoutOps
 import com.homebase.launcher.buildHomeModel
 import com.homebase.launcher.data.AppEntry
-import com.homebase.launcher.data.Folder
 import com.homebase.launcher.data.HomeLayout
 import com.homebase.launcher.data.HomeSettings
 import com.homebase.launcher.data.SavedRing
+import com.homebase.launcher.ui.CreatedFolder
 import com.homebase.launcher.ui.HomeModel
 import com.homebase.launcher.ui.HomeScreenContent
 import com.homebase.launcher.ui.HomeUiState
+import com.homebase.launcher.ui.ItemSource
 import com.homebase.launcher.testing.Fixtures
 import com.homebase.launcher.testing.RecordingActions
 import kotlinx.coroutines.CoroutineScope
 import org.robolectric.RuntimeEnvironment
 
 /**
- * [RecordingActions] that also keeps a live layout, so folder edits (rename, colour, add, remove
- * and dissolve) show up on screen the way HomeViewModel would make them, without a view model.
+ * [RecordingActions] that also keeps a live layout for folders: folder edits (create, rename,
+ * colour, add, remove and dissolve) go through [LayoutOps], the same functions HomeViewModel
+ * saves, so they show up on screen exactly as on the phone. Ring, dock and widget page edits are
+ * only recorded (the rings and dock stay as given; [gridAdd] answers [gridHasRoom]).
  */
 class FakeHomeActions(
     layout: HomeLayout = Fixtures.layout(),
@@ -102,37 +107,46 @@ class FakeHomeActions(
         calls += "gridRemove:$itemId"
     }
 
+    /** What [LayoutOps] needs to know, as HomeViewModel works it out: the apps that show, the grid size. */
+    val editContext: LayoutMoves.Context
+        get() = LayoutMoves.Context(
+            shown = Fixtures.allApps.map { it.key }.filterTo(HashSet()) { it !in settings.hiddenApps },
+            columns = settings.gridColumns,
+            rows = settings.gridRows,
+            folderName = "Folder",
+        )
+
     override fun folderCreate(name: String, keys: List<String>, inDrawer: Boolean): String {
         calls += "folderCreate:$name:${keys.joinToString(",")}:$inDrawer"
-        val folder = Folder(NEW_FOLDER, name, 0, keys)
-        layout = layout.copy(
-            folders = layout.folders + (folder.id to folder),
-            drawerOrder = if (inDrawer) layout.drawerOrder + folder.id else layout.drawerOrder,
-        )
-        return folder.id
+        val created = LayoutOps.folderCreate(layout, name, keys, inDrawer, editContext, { NEW_FOLDER }, { NEW_ITEM }) ?: return ""
+        layout = created.layout
+        return created.folder.folderId
+    }
+    override fun folderCreateFromSelection(name: String, keys: List<String>, source: ItemSource): CreatedFolder? {
+        calls += "folderCreateFromSelection:$name:${keys.joinToString(",")}:$source"
+        val created = LayoutOps.folderCreateFromSelection(layout, name, keys, source, editContext, { NEW_FOLDER }, { NEW_ITEM }) ?: return null
+        layout = created.layout
+        return created.folder
     }
     override fun folderRename(folderId: String, name: String) {
         calls += "folderRename:$folderId:$name"
-        update(folderId) { it.copy(name = name) }
+        layout = LayoutOps.folderRename(layout, folderId, name)
     }
     override fun folderSetColor(folderId: String, color: Int) {
         calls += "folderColor:$folderId:$color"
-        update(folderId) { it.copy(color = color) }
+        layout = LayoutOps.folderSetColor(layout, folderId, color)
     }
     override fun folderAdd(folderId: String, keys: List<String>) {
         calls += "folderAdd:$folderId:${keys.joinToString(",")}"
-        update(folderId) { it.copy(keys = (it.keys + keys).distinct()) }
+        layout = LayoutOps.folderAdd(layout, folderId, keys)
     }
     override fun folderRemove(folderId: String, key: String) {
         calls += "folderRemove:$folderId:$key"
-        val folder = layout.folders[folderId] ?: return
-        val left = folder.keys - key
-        layout = if (left.size > 1) {
-            layout.copy(folders = layout.folders + (folderId to folder.copy(keys = left)))
-        } else {
-            // Like HomeViewModel: a folder left with one app is dissolved and the app takes its place.
-            layout.copy(folders = layout.folders - folderId, drawerOrder = layout.drawerOrder.mapNotNull { if (it == folderId) left.firstOrNull() else it })
-        }
+        layout = LayoutOps.folderRemove(layout, folderId, key)
+    }
+    override fun folderDelete(folderId: String) {
+        calls += "folderDelete:$folderId"
+        layout = LayoutOps.folderDelete(layout, folderId)
     }
 
     override fun shortcutsFor(app: AppEntry): List<ShortcutInfo> = shortcuts
@@ -143,13 +157,10 @@ class FakeHomeActions(
     override fun hasWidgets(app: AppEntry): Boolean = app.packageName in widgetPackages
     override fun canUninstall(app: AppEntry): Boolean = uninstallable
 
-    private fun update(folderId: String, transform: (Folder) -> Folder) {
-        val f = layout.folders[folderId] ?: return
-        layout = layout.copy(folders = layout.folders + (folderId to transform(f)))
-    }
-
     companion object {
+        /** Id of every folder the fake makes, and of the widget page item it goes in. */
         const val NEW_FOLDER = "folder:new"
+        const val NEW_ITEM = "item:new"
     }
 }
 

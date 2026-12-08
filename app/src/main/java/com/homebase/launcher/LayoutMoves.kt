@@ -19,7 +19,8 @@ import com.homebase.launcher.ui.dnd.MoveResult
  *
  * Rules (One UI's, plus the rings):
  * - Apps from the Apps screen, or from one of its folders, are added; everything else moves.
- * - Rings and the dock hold apps only. A full ring refuses with [MoveResult.NO_ROOM].
+ * - Rings and the dock hold apps only. A full ring (one showing its maximum) refuses with
+ *   [MoveResult.NO_ROOM]; apps saved on a ring that don't show now give up their places.
  * - Dock onto dock swaps. Anything else onto a dock app takes its slot, and the dock app goes
  *   where the dragged app was if that was a ring, a widget page cell or a home screen folder
  *   (an app added from the Apps screen replaces it).
@@ -49,12 +50,8 @@ object LayoutMoves {
 
     private val refused = Result.Failed(MoveResult.REFUSED)
 
-    /** Whether items from [from] are added to the home screen rather than moved there. */
-    fun isCopy(layout: HomeLayout, from: ItemSource): Boolean = when (from) {
-        ItemSource.Drawer -> true
-        is ItemSource.InFolder -> from.folderId in layout.drawerFolderIds
-        else -> false
-    }
+    /** Whether items from [from] are added to the home screen rather than moved there: Apps screen items are. */
+    fun isCopy(layout: HomeLayout, from: ItemSource): Boolean = LayoutOps.inAppsScreen(layout, from)
 
     fun plan(
         layout: HomeLayout,
@@ -157,8 +154,7 @@ object LayoutMoves {
     }
 
     /** The apps a ring shows, in order: installed and not hidden, up to its maximum. */
-    fun displayed(ring: SavedRing?, ctx: Context, max: Int): List<String> =
-        ring?.keys.orEmpty().filter { it in ctx.shown }.take(max)
+    fun displayed(ring: SavedRing?, ctx: Context, max: Int): List<String> = LayoutOps.displayed(ring, ctx.shown, max)
 
     /** Items on the widget page that show; placements of uninstalled apps don't block cells. */
     fun showingGrid(layout: HomeLayout, ctx: Context): List<GridItem> = layout.gridItems.filter { item ->
@@ -185,20 +181,24 @@ object LayoutMoves {
             ring.frontKey != key -> ring.frontKey
             // Dropped back where it was: still in front. Else its right-hand neighbour slides in.
             index == at -> key
-            else -> nextAfter(shown, key)
+            else -> LayoutOps.nextAfter(shown, key)
         }
         return place(ring.keys - key, shown - key, key, index).let { SavedRing(it, front) }
     }
 
-    private fun removeFromRing(ring: SavedRing, key: String, ctx: Context, max: Int): SavedRing {
-        val front = if (ring.frontKey == key) nextAfter(displayed(ring, ctx, max), key) else ring.frontKey
-        return SavedRing(ring.keys - key, front)
-    }
+    private fun removeFromRing(ring: SavedRing, key: String, ctx: Context, max: Int): SavedRing =
+        LayoutOps.ringRemove(ring, key, ctx.shown, max)
 
+    /**
+     * [key] put before the [index]th app the ring shows. Apps saved on the ring that don't show now
+     * give up their places first when needed ([LayoutOps.makeRoom]), so the ring never keeps more
+     * than [max] apps. The app showing in front stays there.
+     */
     private fun insertIntoRing(ring: SavedRing?, key: String, index: Int, ctx: Context, max: Int): SavedRing {
-        val keys = ring?.keys.orEmpty() - key
+        val rest = ring?.keys.orEmpty() - key
+        val keys = LayoutOps.makeRoom(rest, ring?.frontKey, ctx.shown, max) ?: rest
         val others = keys.filter { it in ctx.shown }.take(max)
-        val front = ring?.frontKey?.takeIf { it in others } ?: key
+        val front = LayoutOps.shownFront(rest, ring?.frontKey, others)?.takeIf { it in others } ?: key
         return SavedRing(place(keys, others, key, index), front)
     }
 
@@ -214,25 +214,9 @@ object LayoutMoves {
         return out
     }
 
-    /** The app after [key] going round the ring, or null if it's alone. */
-    private fun nextAfter(shown: List<String>, key: String): String? {
-        val i = shown.indexOf(key)
-        if (i < 0 || shown.size < 2) return shown.firstOrNull { it != key }
-        return shown[(i + 1) % shown.size]
-    }
-
     /** Takes [key] out of a folder; a folder left with one app is dissolved and the app takes its place. */
-    private fun removeFromFolder(l: HomeLayout, folderId: String, key: String): HomeLayout {
-        val folder = l.folders[folderId] ?: return l
-        val left = folder.keys - key
-        if (left.size > 1) return l.copy(folders = l.folders + (folderId to folder.copy(keys = left)))
-        val keep = left.firstOrNull()
-        return l.copy(
-            folders = l.folders - folderId,
-            drawerOrder = l.drawerOrder.mapNotNull { if (it == folderId) keep else it },
-            gridItems = l.gridItems.mapNotNull { g -> if (g.ref == folderId) keep?.let { g.copy(ref = it) } else g },
-        )
-    }
+    private fun removeFromFolder(l: HomeLayout, folderId: String, key: String): HomeLayout =
+        LayoutOps.withoutApps(l, folderId, setOf(key))
 
     /** [ref] placed on the widget page at [to], or null if it doesn't fit there. */
     private fun placeOnGrid(l: HomeLayout, ref: String, to: DropSpot.Cell, hole: GridItem?, ctx: Context): HomeLayout? {

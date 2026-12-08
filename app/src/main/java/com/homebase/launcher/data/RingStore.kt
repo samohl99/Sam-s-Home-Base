@@ -22,14 +22,22 @@ class RingStore(context: Context, private val pageIds: List<Int>) {
     private val _state = MutableStateFlow(load())
     val state: StateFlow<Map<Int, SavedRing>> = _state.asStateFlow()
 
-    fun update(pageId: Int, transform: (SavedRing?) -> SavedRing) {
+    /**
+     * Changes one ring: [transform] gets the saved ring (null before it's set up) and returns the
+     * new one, or null to leave it as it is. The result is worked out first, then saved once.
+     */
+    fun update(pageId: Int, transform: (SavedRing?) -> SavedRing?) {
+        var changed: SavedRing? = null
         _state.update { all ->
-            val ring = transform(all[pageId])
+            val ring = transform(all[pageId])?.takeIf { it != all[pageId] }
+            changed = ring
+            if (ring == null) all else all + (pageId to ring)
+        }
+        changed?.let { ring ->
             prefs.edit {
                 putString(appsKey(pageId), ring.keys.joinToString(SEPARATOR))
                 putString(frontKey(pageId), ring.frontKey)
             }
-            all + (pageId to ring)
         }
     }
 

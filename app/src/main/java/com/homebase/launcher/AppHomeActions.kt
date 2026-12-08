@@ -8,6 +8,7 @@ import androidx.compose.ui.geometry.Rect
 import com.homebase.launcher.data.AppEntry
 import com.homebase.launcher.data.DrawerSort
 import com.homebase.launcher.ui.HomeActions
+import com.homebase.launcher.ui.ItemSource
 import com.homebase.launcher.ui.WidgetTarget
 import com.homebase.launcher.widgets.WidgetHostManager
 import com.homebase.launcher.widgets.findActivity
@@ -43,6 +44,8 @@ class AppHomeActions(
 
     // ---- Folders ----
     override fun folderCreate(name: String, keys: List<String>, inDrawer: Boolean) = viewModel.folderCreate(name, keys, inDrawer)
+    override fun folderCreateFromSelection(name: String, keys: List<String>, source: ItemSource) =
+        viewModel.folderCreateFromSelection(name, keys, source)
     override fun folderRename(folderId: String, name: String) = viewModel.folderRename(folderId, name)
     override fun folderSetColor(folderId: String, color: Int) = viewModel.folderSetColor(folderId, color)
     override fun folderAdd(folderId: String, keys: List<String>) = viewModel.folderAdd(folderId, keys)
@@ -93,8 +96,10 @@ class AppHomeActions(
 
     // ---- Apps screen extras (owned by ui/drawer) ----
     override fun drawerCleanUpPages() {
-        // The custom order is a gap-free list, so cleaning up means writing out the order as
-        // shown (dropping uninstalled apps' leftovers). Moving the first item to the front does that.
+        // The custom order is a gap-free list, so its pages are always full: cleaning up only
+        // saves the order as shown as the custom order. Moving the first item to the front does
+        // that, and entries that don't show now (hidden apps, folders of hidden apps) keep their
+        // places for when they come back.
         viewModel.model.value.drawer.firstOrNull()?.let { viewModel.drawerMove(it.id, 0) }
     }
     override fun drawerSearchStore(query: String) =
