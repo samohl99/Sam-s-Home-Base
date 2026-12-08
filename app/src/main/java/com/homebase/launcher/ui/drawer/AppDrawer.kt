@@ -431,10 +431,10 @@ internal fun AppsScreen(
     }
 }
 
-/** Page dots above the search bar (only with more than one page), read by TalkBack as "Page 1 of 3". */
 /** How small the pages get while "Add to Home" shows (see AppsScreen). */
 private const val AddToHomeScale = 0.92f
 
+/** Page dots above the search bar (only with more than one page), read by TalkBack as "Page 1 of 3". */
 @Composable
 private fun DrawerDots(pagerState: PagerState, pageCount: Int, modifier: Modifier = Modifier) {
     if (pageCount <= 1) {

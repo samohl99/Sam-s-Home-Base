@@ -114,6 +114,27 @@ class GridPagesTest {
         assertEquals(4 to 6, pageWidgetSpans(spans, layoutOf(fullPage(0) + fullPage(1)), 4, 6))
     }
 
+    @Test
+    fun aWidgetForTheEmptyPageAddedWithPlus_getsItsFullSize() {
+        // The only page: a 4 x 2 clock and apps, leaving just a 2 x 2 hole at (2,4).
+        val apps = (2 until 6).flatMap { y -> (0 until 4).map { x -> x to y } }
+            .filterNot { (x, y) -> x >= 2 && y >= 4 }
+            .mapIndexed { i, (x, y) -> GridItem("item:$x,$y", "a$i", x, y) }
+        val page0 = layoutOf(listOf(GridItem("item:clock", Refs.widget(7), 0, 0, 4, 2)) + apps)
+        val spans = WidgetSpans(spanX = 4, spanY = 2, minSpanX = 2, minSpanY = 2, maxSpanX = 4, maxSpanY = 6)
+        assertEquals(1, page0.gridPageCount)
+        // On the first page only the 2 x 2 hole is left.
+        assertEquals(2 to 2, pageWidgetSpans(spans, page0, 4, 6))
+        assertEquals(2 to 2, pageWidgetSpans(spans, page0, 4, 6, preferredPage = 0))
+        // Edit mode's "+" added page 1, which is empty: the widget goes there at 4 x 2.
+        assertEquals(4 to 2, pageWidgetSpans(spans, page0, 4, 6, preferredPage = 1))
+        val placed = LayoutOps.placeOnPage(page0, Refs.widget(8), 4, 2, page = 1, ctx())!!.item
+        assertEquals(GridItem(placed.id, Refs.widget(8), 0, 0, 4, 2, page = 1), placed)
+        // A page further on isn't one (placeOnPage refuses it too): the size comes from the pages there are.
+        assertEquals(2 to 2, pageWidgetSpans(spans, page0, 4, 6, preferredPage = 2))
+        assertNull(LayoutOps.placeOnPage(page0, Refs.widget(8), 4, 2, page = 2, ctx()))
+    }
+
     // ---- Moves and resizes stay on their page ----
 
     @Test

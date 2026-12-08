@@ -5,6 +5,7 @@ import android.content.Intent
 import android.provider.Settings
 import android.widget.Toast
 import androidx.activity.compose.BackHandler
+import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.background
@@ -45,12 +46,14 @@ import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
 import androidx.compose.runtime.snapshotFlow
+import androidx.compose.runtime.withFrameNanos
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Rect
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.TransformOrigin
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.layout.LayoutCoordinates
@@ -84,6 +87,7 @@ import com.homebase.launcher.ScreenLockService
 import com.homebase.launcher.data.AppEntry
 import com.homebase.launcher.data.BadgeStyle
 import com.homebase.launcher.ui.components.HomeDimens
+import com.homebase.launcher.ui.dnd.DragBarHeight
 import com.homebase.launcher.ui.dnd.DragController
 import com.homebase.launcher.ui.dnd.DragItem
 import com.homebase.launcher.ui.dnd.DragLayer
@@ -130,6 +134,28 @@ private const val DrawerTravel = 0.4f
 
 /** Page size in edit mode, as a fraction of the normal page (One UI shrinks pages to show their outline). */
 private const val EditPageScale = 0.8f
+
+/** How far below the top of the home pages they keep clear while drag and drop's bars show. */
+internal val DragRoomClearance = DragBarHeight + 4.dp
+
+/** The pages never shrink below this for the bars (a very short window). */
+private const val MinDragRoomScale = 0.5f
+
+/** How long the pages take to shrink for the bars, or to grow back. */
+private const val DragRoomMillis = 200
+
+/**
+ * How much the home pages shrink, towards their bottom centre, while drag and drop's bars show:
+ * enough that their top moves [clearance] px down, below the bars, so the bars cover none of their
+ * icons, page 1's widget slot or a grid page's first row (like One UI, whose pages make room for
+ * them). [pagesHeight] is the pages' height in px. Edit mode's miniature pages ([editProgress] 1)
+ * already sit lower, so they shrink only by what is still missing.
+ */
+internal fun dragRoomScale(pagesHeight: Float, clearance: Float, editProgress: Float): Float {
+    if (pagesHeight <= 0f) return 1f
+    val editDrop = (1f - EditPageScale) / 2f * editProgress.coerceIn(0f, 1f)
+    return ((pagesHeight - clearance) / (pagesHeight * (1f - editDrop))).coerceIn(MinDragRoomScale, 1f)
+}
 
 /** Holding a dragged item this close to a page's left or right edge turns the page. */
 private val DragEdgeZone = 24.dp
@@ -358,7 +384,31 @@ internal fun HomeContent(
     }
 
     val pages = remember { CoordinatesHolder() }
-    SideEffect { ui.dnd.pagesBounds = { pages.coordinates?.takeIf { it.isAttached }?.boundsInWindow() } }
+    val clearancePx = with(LocalDensity.current) { DragRoomClearance.toPx() }
+
+    // While drag and drop's bars show at the top, the pages shrink towards their bottom so the bars
+    // cover none of their icons. Drop targets go by where things are on screen, so they follow; one
+    // that slides under a still finger is picked up at once.
+    val room = remember { Animatable(0f) }
+    val makeRoom = ui.dnd.makesRoom
+    LaunchedEffect(makeRoom) {
+        room.animateTo(if (makeRoom) 1f else 0f, tween(DragRoomMillis)) { ui.dnd.targetsMoved() }
+        withFrameNanos { } // drawn at the final size
+        ui.dnd.targetsMoved()
+    }
+    SideEffect {
+        ui.dnd.pagesBounds = { pages.coordinates?.takeIf { it.isAttached }?.boundsInWindow() }
+        ui.dnd.onShrunkPages = { r ->
+            val box = pages.coordinates?.takeIf { it.isAttached }?.boundsInWindow()
+            if (box == null) {
+                r
+            } else {
+                val scale = dragRoomScale(box.height, clearancePx, edit)
+                val origin = Offset(box.center.x, box.bottom)
+                Rect(origin + (r.topLeft - origin) * scale, origin + (r.bottomRight - origin) * scale)
+            }
+        }
+    }
 
     val gridPages = HomePages.gridPages(model.layout, ui)
     val addPage = HomePages.showsAddPage(model.layout, ui)
@@ -382,7 +432,14 @@ internal fun HomeContent(
             modifier = Modifier
                 .weight(1f)
                 .fillMaxWidth()
-                .onGloballyPositioned { pages.coordinates = it },
+                // The pages' full area (pages turn at its edges), whatever their size.
+                .onGloballyPositioned { pages.coordinates = it }
+                .graphicsLayer {
+                    val scale = 1f - (1f - dragRoomScale(size.height, clearancePx, edit)) * room.value
+                    scaleX = scale
+                    scaleY = scale
+                    transformOrigin = TransformOrigin(0.5f, 1f)
+                },
         )
         // A sideways swipe that starts on the dots or the dock turns the page too, following the
         // finger (One UI's dock hands it to the pages). Taps and long presses still reach the dock.

@@ -1,6 +1,8 @@
 package com.homebase.launcher.ui
 
+import android.appwidget.AppWidgetProviderInfo
 import android.os.Looper
+import android.os.UserHandle
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.padding
@@ -39,6 +41,7 @@ import com.homebase.launcher.data.SavedRing
 import com.homebase.launcher.testing.Fixtures
 import com.homebase.launcher.testing.RecordingActions
 import com.homebase.launcher.testing.saveAs
+import com.homebase.launcher.ui.dnd.DragBarHeight
 import com.homebase.launcher.ui.dnd.DropSpot
 import com.homebase.launcher.ui.dnd.Hover
 import com.homebase.launcher.ui.dnd.MoveResult
@@ -190,8 +193,10 @@ class GridPagesScreenTest {
         hold(700)
         assertEquals(3, pagerState.currentPage)
 
-        moveFinger(gridPoint(2.5f, 3.5f))
+        moveFinger(whileLifted(gridPoint(2.5f, 3.5f)))
         assertEquals(Hover.Drop(DropSpot.Cell(2, 3, page = 1)), ui.dnd.hover)
+        // C21, in the first row there, shows below the Remove bar.
+        assertTrue(boundsOf("C21").top >= barBottom)
         compose.onRoot().saveAs("pages_2_drop_on_second_page")
         release()
 
@@ -208,14 +213,76 @@ class GridPagesScreenTest {
         show(LivePagesActions(Fixtures.layout(gridItems = DragPage + page1)), page = 3)
         val app = c[20]
         pressAndHold(iconOf(app.label))
-        // Low in the cell: the drag's top bar covers the top of the first row.
-        moveFinger(gridPoint(0.5f, 0.8f))
+        // The middle of the first cell, as it shows below the Remove bar while the app is lifted.
+        val target = whileLifted(gridPoint(0.5f, 0.5f))
+        assertTrue(target.y > barBottom)
+        moveFinger(target)
         assertEquals(Hover.Drop(DropSpot.Cell(0, 0, page = 1)), ui.dnd.hover)
         release()
         assertEquals(GridItem("item:p1", app.key, 0, 0, page = 1), actions.layout.gridItems.single { it.id == "item:p1" })
     }
 
+    @Test
+    fun anAppDroppedOnTheFirstRowOfTheSecondPage_makesAFolder_withWhatShowsThere() {
+        // C21 in the first row of the second grid page: while an app is lifted it shows below the
+        // Remove bar, not under it, and dropping on it (where it shows) makes a folder.
+        val page1 = listOf(GridItem("item:p1", c[20].key, 0, 0, page = 1))
+        show(LivePagesActions(Fixtures.layout(gridItems = DragPage + page1)), page = HomePages.WIDGET_PAGE)
+        val app = c[11] // at (0,2) of the first grid page
+        pressAndHold(iconOf(app.label))
+        moveFinger(Offset(rootWidth - 10f, iconOf(app.label).y))
+        hold(700)
+        assertEquals(3, pagerState.currentPage)
+
+        val c21 = boundsOf("C21")
+        assertTrue("C21 at ${c21.top}, the bar ends at $barBottom", c21.top >= barBottom)
+        moveFinger(iconOf("C21"))
+        assertEquals(Hover.Drop(DropSpot.Cell(0, 0, page = 1), merge = true), ui.dnd.hover)
+        compose.onRoot().saveAs("pages_3_folder_on_second_page")
+        release()
+
+        val folderId = actions.layout.gridItems.single { it.id == "item:p1" }.ref
+        assertEquals(listOf(c[20].key, app.key), actions.layout.folders.getValue(folderId).keys)
+        assertTrue(actions.layout.gridItems.none { it.ref == app.key })
+        // The pages are back to full size: C21's folder is where C21 was, under where the bar was.
+        compose.waitForIdle()
+        assertTrue(boundsOf(str(R.string.drawer_new_folder), substring = true).top < barBottom)
+    }
+
     // ---- A widget that finished adding (F04) ----
+
+    @Test
+    fun aWidgetAddedOnThePlusPage_getsItsFullSizeThere() {
+        // Only a 4 x 3 area is left on the first page (rows 3 to 5): the 4 x 4 calendar would
+        // shrink to 4 x 3 there, but it's for the empty page "+" just added.
+        show(LivePagesActions(Fixtures.layout(gridItems = DragPage)), page = HomePages.WIDGET_PAGE)
+        compose.runOnUiThread { ui.editMode = true }
+        compose.waitForIdle()
+        compose.runOnUiThread { scope.launch { pagerState.scrollToPage(3) } }
+        compose.waitForIdle()
+        compose.onNode(addPageButton("Add page")).performClick()
+        compose.waitForIdle()
+        assertEquals(3, pagerState.currentPage)
+
+        compose.onNodeWithText(str(R.string.edit_widgets)).performClick()
+        compose.waitForIdle()
+        assertEquals(SheetRequest.Widgets(WidgetTarget.PAGE, gridPage = 1), ui.sheet)
+        compose.onNodeWithText("Calendario").performClick()
+        compose.waitForIdle()
+        compose.onNodeWithText("Calendario mensual").performClick()
+        compose.waitForIdle()
+        compose.onNodeWithText(str(R.string.widgets_add)).performClick()
+        compose.waitForIdle()
+        assertEquals(listOf("test.Month:PAGE:4x4"), actions.added)
+
+        // Bound (and set up): it's placed on the new page at that size, and shown there.
+        compose.runOnUiThread { host.placementFlow.value = listOf(WidgetPlacement(306, WidgetTarget.PAGE, 4, 4)) }
+        compose.waitForIdle()
+        assertEquals(GridItem("item:new0", Refs.widget(306), 0, 0, 4, 4, page = 1), actions.layout.gridItems.last())
+        assertFalse(ui.editMode)
+        assertEquals(3, pagerState.currentPage)
+        assertEquals(4, pagerState.pageCount)
+    }
 
     @Test
     fun aPlacedWidget_leavesEditMode_andTurnsToThePageItLandedOn() {
@@ -337,13 +404,21 @@ class GridPagesScreenTest {
 
     private val rootWidth: Float get() = compose.onRoot().fetchSemanticsNode().size.width.toFloat()
 
-    /** The middle of the icon of the only on-screen item described as [label]. */
-    private fun iconOf(label: String): Offset = with(compose.density) {
+    /** The bounds of the only on-screen item described as [label] (pages off screen are composed too). */
+    private fun boundsOf(label: String, substring: Boolean = false): Rect {
         val width = rootWidth
-        val b = compose.onAllNodesWithContentDescription(label).fetchSemanticsNodes().map { it.boundsInRoot }
+        return compose.onAllNodesWithContentDescription(label, substring = substring).fetchSemanticsNodes().map { it.boundsInRoot }
             .single { !it.isEmpty && it.center.x in 0f..width }
+    }
+
+    /** The middle of the icon of the only on-screen item described as [label] (60 dp at the top of the item). */
+    private fun iconOf(label: String): Offset = with(compose.density) {
+        val b = boundsOf(label)
         Offset(b.center.x, b.top + 30.dp.toPx())
     }
+
+    /** The bottom of drag and drop's bars (DragLayer): the status bar, then the bars' strip. */
+    private val barBottom: Float get() = with(compose.density) { (StatusBar + DragBarHeight).toPx() }
 
     /** The point at grid position (x, y) of the grid page showing (cell corners at whole numbers). */
     private fun gridPoint(x: Float, y: Float): Offset = with(compose.density) {
@@ -351,6 +426,18 @@ class GridPagesScreenTest {
         val pageTop = StatusBar + 4.dp
         val cellH = (832.dp - StatusBar - GestureBar - 32.dp - 104.dp - 8.dp) / 6
         Offset((12.dp + cellW * x).toPx(), (pageTop + cellH * y).toPx())
+    }
+
+    /**
+     * Where [p] on the pages (as laid out) shows while something from the home screen is lifted:
+     * the pages shrink towards their bottom centre so the Remove bar covers none of them.
+     */
+    private fun whileLifted(p: Offset): Offset = with(compose.density) {
+        val top = StatusBar.toPx()
+        val bottom = (832.dp - GestureBar - 32.dp - 104.dp).toPx()
+        val scale = dragRoomScale(bottom - top, DragRoomClearance.toPx(), editProgress = 0f)
+        val origin = Offset(rootWidth / 2f, bottom)
+        origin + (p - origin) * scale
     }
 
     private fun str(id: Int, vararg args: Any): String = RuntimeEnvironment.getApplication().getString(id, *args)
@@ -386,6 +473,8 @@ private class LivePagesActions(
         HomePages.rings[1].id to SavedRing(Fixtures.ringB.map { it.key }, Fixtures.ringB[0].key),
     )
     val moves = mutableListOf<Pair<String, DropSpot>>()
+    /** Widgets the picker asked to add: "class:target:WxH". */
+    val added = mutableListOf<String>()
     private var nextId = 0
 
     val model: HomeModel
@@ -427,5 +516,9 @@ private class LivePagesActions(
 
     override fun widgetDelete(appWidgetId: Int) {
         calls += "widgetDelete:$appWidgetId"
+    }
+
+    override fun widgetAdd(provider: AppWidgetProviderInfo, user: UserHandle, target: WidgetTarget, spanX: Int, spanY: Int) {
+        added += "${provider.provider.className}:$target:${spanX}x$spanY"
     }
 }

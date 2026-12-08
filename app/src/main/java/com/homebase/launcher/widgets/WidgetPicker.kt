@@ -94,6 +94,7 @@ import androidx.compose.ui.viewinterop.AndroidView
 import android.appwidget.AppWidgetHostView
 import android.view.View
 import android.widget.RemoteViews
+import com.homebase.launcher.LayoutOps
 import com.homebase.launcher.R
 import com.homebase.launcher.data.HomeLayout
 import com.homebase.launcher.ui.HomeActions
@@ -111,10 +112,15 @@ import kotlinx.coroutines.launch
  * that fits on the first page with room for one, trying [preferredPage] first, then the pages in
  * order. Every saved item takes its cells, also a hidden app's ([HomeLayout.gridItems], not what
  * shows). With no room anywhere it goes on a new page at its preferred size.
+ *
+ * [preferredPage] may also be the empty page after the last one holding something (edit mode's
+ * "+" adds it): the widget goes there ([LayoutOps.placeOnPage] takes that page), so it gets the
+ * size that fits there, its preferred size, not one from a fuller page.
  */
 internal fun pageWidgetSpans(spans: WidgetSpans, layout: HomeLayout, columns: Int, rows: Int, preferredPage: Int? = null): Pair<Int, Int> {
     val pages = (0 until layout.gridPageCount).toList()
-    val order = listOfNotNull(preferredPage?.takeIf { it in pages }) + pages.filter { it != preferredPage }
+    val preferred = preferredPage?.takeIf { it in 0..LayoutOps.lastUsedPage(layout) + 1 }
+    val order = listOfNotNull(preferred) + pages.filter { it != preferred }
     return order.firstNotNullOfOrNull { WidgetSizes.spansThatFit(spans, layout.gridItemsOn(it), columns, rows) }
         ?: (spans.spanX.coerceIn(1, columns.coerceAtLeast(1)) to spans.spanY.coerceIn(1, rows.coerceAtLeast(1)))
 }

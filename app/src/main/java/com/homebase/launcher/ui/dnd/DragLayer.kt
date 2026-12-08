@@ -60,7 +60,7 @@ import kotlin.math.roundToInt
 internal fun DragLayer(controller: DragController, modifier: Modifier = Modifier) {
     val session = controller.session
     Box(modifier.fillMaxSize()) {
-        if (session != null && !session.isCopy && !controller.isSettling) {
+        if (session != null && controller.showsBars) {
             TopBar {
                 BarItem(controller, DropSpotRemove, R.drawable.ic_popup_remove, R.string.popup_remove)
                 if (controller.canUninstall && session.app != null) {
@@ -119,8 +119,9 @@ private val DropSpotRemove = Hover.Drop(DropSpot.Remove)
 
 /**
  * The targets' strip at the top, under the status bar: near-opaque and light or dark with the
- * system theme, like One UI's, so what's under it (icons, the widget slot's outline) doesn't show
- * through. The status bar stays clear so its icons stay readable.
+ * system theme, like One UI's, so nothing shows through it. It covers no icons: the home pages
+ * (HomeContent) and the Apps screen shrink below it while it shows. The status bar stays clear so
+ * its icons stay readable.
  */
 @Composable
 private fun TopBar(content: @Composable RowScope.() -> Unit) {
@@ -137,7 +138,7 @@ private fun TopBar(content: @Composable RowScope.() -> Unit) {
             Modifier
                 .fillMaxWidth()
                 .windowInsetsPadding(WindowInsets.statusBars)
-                .height(BarHeight)
+                .height(DragBarHeight)
                 .background(strip),
         )
         Row(
@@ -177,7 +178,7 @@ private fun RowScope.BarItem(
             .weight(1f)
             .dropTarget(target)
             .windowInsetsPadding(WindowInsets.statusBars)
-            .height(BarHeight)
+            .height(DragBarHeight)
             .padding(vertical = 8.dp),
         contentAlignment = Alignment.Center,
     ) {
@@ -249,7 +250,11 @@ private fun DragShadow(controller: DragController, session: DragSession) {
     }
 }
 
-private val BarHeight = 64.dp
+/**
+ * The height of the bars' strip below the status bar. While it shows, the home pages shrink to
+ * keep clear of it (see HomeContent), as the Apps screen does for "Add to Home".
+ */
+internal val DragBarHeight = 64.dp
 private val DangerColor = Color(0xFFE5484D)
 private const val StripAlpha = 0.96f
 private val BarLabelStyle = TextStyle(
