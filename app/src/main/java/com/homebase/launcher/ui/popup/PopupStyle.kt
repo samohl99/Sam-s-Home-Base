@@ -18,13 +18,15 @@ import com.homebase.launcher.settings.OneUiColors
 
 /**
  * One UI 8 surface colours for menus, open folders and pickers, light or dark with the system
- * theme. Menus and folders are translucent "frosted" cards over a dimmed home screen.
+ * theme. One UI's menus and folders are frosted cards over a dimmed home screen: what's behind
+ * them is blurred out of sight. Compose can't blur what's behind a card, so they're opaque instead
+ * (a translucent one lets the icons behind show through, legibly).
  */
 @Immutable
 data class PopupColors(
-    /** The app menu card. */
+    /** The app menu card (opaque). */
     val card: Color,
-    /** An open folder's panel (before the folder's own colour tints it). */
+    /** An open folder's panel (opaque), before the folder's own colour tints it. */
     val folder: Color,
     /** Full-height sheets (app picker). */
     val sheet: Color,
@@ -44,8 +46,8 @@ data class PopupColors(
 ) {
     companion object {
         val Light = PopupColors(
-            card = Color(0xFAF9F9FA),
-            folder = Color(0xF7F2F2F4),
+            card = Color(0xFFF9F9FA),
+            folder = Color(0xFFF2F2F4),
             sheet = Color(0xFFF7F7F7),
             field = Color(0xFFEAEAEC),
             text = Color(0xFF111111),
@@ -60,8 +62,8 @@ data class PopupColors(
         )
 
         val Dark = PopupColors(
-            card = Color(0xF7262628),
-            folder = Color(0xF41E1E20),
+            card = Color(0xFF262628),
+            folder = Color(0xFF1E1E20),
             sheet = Color(0xFF111111),
             field = Color(0xFF2A2A2C),
             text = Color(0xFFF2F2F2),

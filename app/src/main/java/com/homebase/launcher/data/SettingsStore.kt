@@ -36,6 +36,13 @@ data class HomeSettings(
      * turn off screen"). Off by default: it needs Home Base's accessibility service switched on.
      */
     val doubleTapToSleep: Boolean = false,
+    /**
+     * One UI's "Add new apps to Home screen": a newly installed app also goes in the first free
+     * cell of the grid pages (see NewAppsToHome). On by default, as in One UI.
+     */
+    val addNewAppsToHome: Boolean = true,
+    /** One UI's "Show Apps screen button on Home screen": an Apps button after the dock's apps. Off by default. */
+    val showAppsButton: Boolean = false,
 ) {
     fun planetSizeFor(pageId: Int): Float = planetSize[pageId] ?: 1f
 
@@ -85,6 +92,8 @@ class SettingsStore(context: Context) {
         putString("planetSize", s.planetSize.entries.joinToString(",") { "${it.key}=${it.value}" })
         putString("lastBadgeStyle", s.lastBadgeStyle.name)
         putBoolean("doubleTapToSleep", s.doubleTapToSleep)
+        putBoolean("addNewAppsToHome", s.addNewAppsToHome)
+        putBoolean("showAppsButton", s.showAppsButton)
     }
 
     private fun load(): HomeSettings {
@@ -108,6 +117,20 @@ class SettingsStore(context: Context) {
                 .getOrDefault(d.lastBadgeStyle)
                 .takeIf { it != BadgeStyle.OFF } ?: BadgeStyle.NUMBER,
             doubleTapToSleep = prefs.getBoolean("doubleTapToSleep", d.doubleTapToSleep),
+            addNewAppsToHome = prefs.getBoolean("addNewAppsToHome", d.addNewAppsToHome),
+            showAppsButton = prefs.getBoolean("showAppsButton", d.showAppsButton),
         )
+    }
+
+    /**
+     * Whether the home screen has asked once for notification access (badges need it): that
+     * prompt shows one time only, whatever the answer. Not a setting, so not in [HomeSettings].
+     */
+    var badgeAccessAsked: Boolean
+        get() = prefs.getBoolean(BADGE_ACCESS_ASKED, false)
+        set(value) = prefs.edit { putBoolean(BADGE_ACCESS_ASKED, value) }
+
+    private companion object {
+        const val BADGE_ACCESS_ASKED = "badgeAccessAsked"
     }
 }

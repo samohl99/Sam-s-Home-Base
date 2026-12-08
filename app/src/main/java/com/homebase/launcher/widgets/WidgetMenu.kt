@@ -22,7 +22,8 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.material3.Text
+import androidx.compose.foundation.text.BasicText
+import androidx.compose.foundation.text.TextAutoSize
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
@@ -58,11 +59,15 @@ import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.onClick
+import androidx.compose.ui.semantics.paneTitle
 import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.em
 import androidx.compose.ui.unit.sp
 import com.homebase.launcher.R
 import com.homebase.launcher.data.GridItem
@@ -125,6 +130,7 @@ fun WidgetMenu(request: WidgetMenuRequest, model: HomeModel, ui: HomeUiState, ac
     val shown = if (geometry != null && spans != null && item != null) drag.applyTo(frame, geometry, spans, model) else frame
 
     val closeLabel = stringResource(R.string.widgets_close)
+    val menuTitle = stringResource(R.string.widgets_menu_options)
     Box(
         Modifier
             .fillMaxSize()
@@ -147,7 +153,10 @@ fun WidgetMenu(request: WidgetMenuRequest, model: HomeModel, ui: HomeUiState, ac
                     val hole = Path().apply { addRoundRect(RoundRect(widgetArea, CornerRadius(FrameCorner.toPx()))) }
                     clipPath(hole, ClipOp.Difference) { drawRect(Color.Black.copy(alpha = 0.22f)) }
                 }
-                .semantics { onClick(closeLabel) { dismiss(); true } }
+                .semantics {
+                    contentDescription = closeLabel
+                    onClick(closeLabel) { dismiss(); true }
+                }
                 .pointerInput(Unit) { detectTapGestures { dismiss() } },
         )
 
@@ -211,6 +220,7 @@ fun WidgetMenu(request: WidgetMenuRequest, model: HomeModel, ui: HomeUiState, ac
                     .shadow(10.dp, RoundedCornerShape(MenuCorner), clip = false)
                     .clip(RoundedCornerShape(MenuCorner))
                     .background(palette.menu)
+                    .semantics { paneTitle = menuTitle }
                     .padding(horizontal = 6.dp, vertical = 4.dp),
             ) {
                 if (!locked) {
@@ -410,13 +420,14 @@ private fun MenuButton(@DrawableRes icon: Int, @StringRes label: Int, palette: W
             modifier = Modifier.size(24.dp),
         )
         Spacer(Modifier.height(6.dp))
-        Text(
-            stringResource(label),
-            color = palette.text,
-            fontSize = 12.sp,
-            lineHeight = 15.sp,
-            textAlign = TextAlign.Center,
+        // Long labels ("Información de aplicación" with a large font) shrink a little to fit two
+        // lines instead of being cut off, like the app menu's.
+        BasicText(
+            text = stringResource(label),
+            style = TextStyle(color = palette.text, fontSize = 12.sp, lineHeight = 1.25.em, textAlign = TextAlign.Center),
             maxLines = 2,
+            overflow = TextOverflow.Ellipsis,
+            autoSize = TextAutoSize.StepBased(minFontSize = 9.sp, maxFontSize = 12.sp, stepSize = 0.5.sp),
         )
     }
 }

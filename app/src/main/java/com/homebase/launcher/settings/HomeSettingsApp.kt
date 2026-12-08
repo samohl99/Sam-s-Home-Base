@@ -205,7 +205,26 @@ private fun MainSettingsPage(
 
     OneUiScreen(title = stringResource(R.string.settings_title), onBack = system::close) {
         if (!status.isDefaultHome) {
-            cardItem("defaultHome") { DefaultHomeCard(onClick = system::requestDefaultHome) }
+            cardItem("defaultHome") {
+                ActionCard(
+                    title = stringResource(R.string.settings_default_home_title),
+                    summary = stringResource(R.string.settings_default_home_summary),
+                    button = stringResource(R.string.settings_default_home_button),
+                    onClick = system::requestDefaultHome,
+                )
+            }
+        }
+        // Badges are on (the default) but can't show until notification access is allowed.
+        if (settings.badgesOn && !status.notificationAccess) {
+            cardItem("notificationAccess") {
+                ActionCard(
+                    title = stringResource(R.string.settings_access_title),
+                    summary = stringResource(R.string.settings_badges_access_summary) + "\n\n" +
+                        stringResource(R.string.settings_access_restricted_hint),
+                    button = stringResource(R.string.settings_access_allow),
+                    onClick = system::openNotificationAccess,
+                )
+            }
         }
         cardItem("grids") {
             SettingRow(
@@ -222,10 +241,22 @@ private fun MainSettingsPage(
         }
         cardItem("layout") {
             SwitchRow(
+                title = stringResource(R.string.settings_show_apps_button),
+                checked = settings.showAppsButton,
+                onCheckedChange = { on -> onUpdate { it.copy(showAppsButton = on) } },
+            )
+            RowDivider()
+            SwitchRow(
                 title = stringResource(R.string.settings_lock_layout),
                 summary = stringResource(R.string.settings_lock_layout_summary),
                 checked = settings.lockLayout,
                 onCheckedChange = { on -> onUpdate { it.copy(lockLayout = on) } },
+            )
+            RowDivider()
+            SwitchRow(
+                title = stringResource(R.string.settings_add_new_apps),
+                checked = settings.addNewAppsToHome,
+                onCheckedChange = { on -> onUpdate { it.copy(addNewAppsToHome = on) } },
             )
             RowDivider()
             SettingRow(
@@ -281,9 +312,13 @@ private fun MainSettingsPage(
     }
 }
 
-/** Shown while another app is the default Home: one tap asks Android to make Home Base the default. */
+/**
+ * A card at the top of the main page asking for something Home Base needs: being the default Home
+ * (while another app is), notification access (while badges are on without it). One tap on the
+ * card or its [button] opens the system screen for it ([onClick]).
+ */
 @Composable
-private fun DefaultHomeCard(onClick: () -> Unit) {
+private fun ActionCard(title: String, summary: String, button: String, onClick: () -> Unit) {
     val colors = LocalOneUiColors.current
     Column(
         Modifier
@@ -292,20 +327,20 @@ private fun DefaultHomeCard(onClick: () -> Unit) {
             .padding(start = OneUiDimens.RowPaddingH, end = 12.dp, top = 18.dp, bottom = 6.dp),
     ) {
         Text(
-            stringResource(R.string.settings_default_home_title),
+            title,
             style = OneUiType.rowTitle.copy(fontWeight = FontWeight.SemiBold),
             color = colors.text,
             modifier = Modifier.padding(end = 10.dp),
         )
         Spacer(Modifier.height(4.dp))
         Text(
-            stringResource(R.string.settings_default_home_summary),
+            summary,
             style = OneUiType.rowSummary,
             color = colors.secondaryText,
             modifier = Modifier.padding(end = 10.dp),
         )
         Row(Modifier.fillMaxWidth(), horizontalArrangement = androidx.compose.foundation.layout.Arrangement.End) {
-            OneUiTextButton(stringResource(R.string.settings_default_home_button), onClick)
+            OneUiTextButton(button, onClick)
         }
     }
 }

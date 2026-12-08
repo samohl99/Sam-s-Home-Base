@@ -218,15 +218,17 @@ class HomeSettingsScreenTest {
         compose.onNode(hasContentDescription(str(R.string.settings_badges)) and isToggleable()).performClick()
         compose.waitForIdle()
         assertEquals(BadgeStyle.NUMBER, saved.badgeStyle)
-        compose.onNodeWithText(str(R.string.settings_access_title)).assertExists()
+        // The dialog's message (its title is also the title of the access card at the top).
+        compose.onNodeWithText(str(R.string.settings_access_message)).assertExists()
         compose.onRoot().saveAs("settings_10_access_dialog")
 
         compose.onNodeWithText(str(R.string.settings_access_go)).performClick()
         compose.waitForIdle()
         assertEquals(listOf("openNotificationAccess"), system.calls)
-        compose.onNodeWithText(str(R.string.settings_access_title)).assertDoesNotExistSafely()
-        // Still waiting for access: the row says so.
-        compose.onNodeWithText(str(R.string.settings_badges_need_access)).assertExists()
+        compose.onNodeWithText(str(R.string.settings_access_message)).assertDoesNotExistSafely()
+        // Still waiting for access: the row says so (further down now, under the access card that
+        // has just come up at the top).
+        scrollTo(str(R.string.settings_badges_need_access)).assertExists()
     }
 
     @Test

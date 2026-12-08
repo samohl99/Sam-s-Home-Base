@@ -35,6 +35,9 @@ import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.onClick
+import androidx.compose.ui.semantics.paneTitle
 import androidx.compose.ui.semantics.selected
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.unit.dp
@@ -73,11 +76,18 @@ internal fun DrawerMoreMenu(
         appear.snapTo(0f)
         appear.animateTo(1f, tween(180))
     }
+    val closeLabel = stringResource(R.string.popup_close)
+    val title = stringResource(R.string.drawer_more_options)
     Box(Modifier.fillMaxSize()) {
-        // Outside the menu: any touch closes it and goes no further.
+        // Outside the menu: any touch closes it and goes no further. For TalkBack it covers the
+        // Apps screen (nothing behind the menu can be reached) and closes the menu.
         Box(
             Modifier
                 .fillMaxSize()
+                .semantics {
+                    contentDescription = closeLabel
+                    onClick { onDismiss(); true }
+                }
                 .pointerInput(Unit) {
                     awaitEachGesture {
                         awaitFirstDown(pass = PointerEventPass.Main).consume()
@@ -105,6 +115,7 @@ internal fun DrawerMoreMenu(
                 .shadow(16.dp, MenuShape)
                 .clip(MenuShape)
                 .background(colors.background)
+                .semantics { paneTitle = title }
                 .padding(vertical = 10.dp),
         ) {
             when (page) {

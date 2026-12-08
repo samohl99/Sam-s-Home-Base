@@ -172,8 +172,10 @@ class FolderPopupTest {
     fun bigFolder_pagesWithDots() {
         val big = Folder(folderId, "Everything", 0, Fixtures.others.take(20).map { it.key })
         val actions = FakeHomeActions(layout = Fixtures.layout().copy(folders = mapOf(folderId to big)))
-        // Without the Apps screen behind, whose own page dots would also read "Page 1 of 2".
-        open(actions, drawer = false)
+        // Over the Apps screen, whose own page dots also read "Page 1 of 2": the open folder is
+        // modal, so the Apps screen behind it is out of the accessibility tree and only the
+        // folder's dots are found.
+        open(actions)
         compose.onNodeWithContentDescription("Page 1 of 2").assertExists()
         compose.onRoot().saveAs("folder_6_paged")
         compose.onNodeWithContentDescription("C10").performTouchInput { swipeLeft(startX = right + 250f, endX = left - 250f) }

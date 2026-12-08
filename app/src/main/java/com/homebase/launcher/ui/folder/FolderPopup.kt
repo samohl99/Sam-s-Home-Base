@@ -147,7 +147,8 @@ private class LastSeen {
 }
 
 /**
- * An open folder, One UI 8 style: a centred frosted panel over a dimmed home screen with the
+ * An open folder, One UI 8 style: a centred panel (opaque, as nothing behind One UI's frosted one
+ * can be made out; see [PopupColors]) over a dimmed home screen with the
  * folder's name (tap to rename), a colour button, its apps in a four-column grid (paged when
  * there are more than 16) and a "+" tile to add apps. [progress] is how far it has grown out of
  * the folder icon ([FolderPopupLayer] animates it).

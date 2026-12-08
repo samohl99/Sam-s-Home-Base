@@ -1,0 +1,10 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="settings_add_new_apps">Añadir aplicaciones nuevas a Inicio</string>
+    <string name="settings_show_apps_button">Mostrar botón de pantalla Aplicaciones</string>
+    <string name="settings_access_restricted_hint">Si Android indica que este ajuste está restringido, abre Información de aplicación de Home Base, toca Más opciones y luego Permitir ajustes restringidos.</string>
+
+    <string name="home_apps_button">Aplicaciones</string>
+
+    <string name="settings_about_not_included">No incluido: Cuadrícula de carpetas (las carpetas se abren en una cuadrícula de 4 x 4), Girar a modo horizontal (desde One UI 7 se ajusta en el panel de Rotación automática; la pantalla Inicio se mantiene en vertical) y Diseño de la pantalla Inicio (los anillos de planetas necesitan una pantalla Aplicaciones aparte).</string>
+</resources>
