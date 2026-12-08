@@ -19,6 +19,7 @@ import androidx.lifecycle.compose.LifecycleEventEffect
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.lifecycleScope
 import com.homebase.launcher.LauncherGraph
+import com.homebase.launcher.ScreenLockService
 import com.homebase.launcher.badges.BadgeAccess
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -54,6 +55,12 @@ class HomeSettingsActivity : ComponentActivity() {
 
         override fun openNotificationAccess() {
             if (!start(BadgeAccess.detailSettingsIntent(this@HomeSettingsActivity))) start(BadgeAccess.listSettingsIntent())
+        }
+
+        override fun screenLockOn(): Boolean = ScreenLockService.isRunning
+
+        override fun openAccessibilitySettings() {
+            start(Intent(Settings.ACTION_ACCESSIBILITY_SETTINGS))
         }
     }
 

@@ -1,9 +1,6 @@
 package com.homebase.launcher.ui.home
 
-import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
-import androidx.compose.foundation.clickable
-import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxHeight
@@ -12,22 +9,24 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.SideEffect
-import androidx.compose.runtime.remember
+import androidx.compose.runtime.key
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.geometry.CornerRadius
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Rect
 import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.graphics.PathEffect
-import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.layout.LayoutCoordinates
 import androidx.compose.ui.layout.boundsInWindow
 import androidx.compose.ui.layout.onGloballyPositioned
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.semantics.CustomAccessibilityAction
+import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.customActions
+import androidx.compose.ui.semantics.onClick
+import androidx.compose.ui.semantics.role
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.unit.dp
 import com.homebase.launcher.R
@@ -47,10 +46,14 @@ import com.homebase.launcher.ui.dnd.rememberDropTarget
 
 /**
  * One UI's dock: the same apps on every home page, icons only, no background.
- * An empty slot shows a faint outline; tap it to choose an app.
  *
- * With [dnd], apps can be dragged out of the dock and dropped into it: onto another dock app
- * swaps the two, onto an app from elsewhere takes its slot.
+ * Like One UI, the dock centres the apps it has and spaces them evenly: a slot left empty (an
+ * app removed or uninstalled) leaves no gap and no placeholder. [apps] keeps every slot, though:
+ * while something is dragged ([dnd]) each slot shows, empty ones blank, so an app can be dropped
+ * into any of them. Onto another dock app swaps the two, onto an app from elsewhere takes its slot.
+ *
+ * Without dragging, an empty slot is filled through TalkBack: while one is empty, the dock's apps
+ * offer "Add app to dock", which calls [onEmptySlotClick] with the first empty slot.
  */
 @Composable
 fun Dock(
@@ -68,33 +71,56 @@ fun Dock(
     SideEffect { target.iconPx = iconPx }
     val session = dnd?.session
     val hovered = ((dnd?.hover as? Hover.Drop)?.spot as? DropSpot.Dock)?.slot
+    // While something is dragged every slot shows, so it can go into an empty one too.
+    val allSlots = session != null
+
+    val addLabel = stringResource(R.string.dock_add_app)
+    val firstEmpty = apps.indexOfFirst { it == null }
+    val addApp = if (firstEmpty >= 0) Modifier.semantics {
+        customActions = listOf(CustomAccessibilityAction(addLabel) { onEmptySlotClick(firstEmpty); true })
+    } else Modifier
 
     Row(modifier.dropTarget(target).padding(horizontal = DockSidePadding), verticalAlignment = Alignment.CenterVertically) {
         apps.forEachIndexed { slot, app ->
+            if (app != null || allSlots) {
+                key(slot) {
+                    Box(
+                        Modifier
+                            .weight(1f)
+                            .fillMaxHeight()
+                            .onGloballyPositioned { target.slot(slot, it) },
+                        contentAlignment = Alignment.Center,
+                    ) {
+                        if (hovered == slot) SlotHighlight()
+                        if (app != null) {
+                            // The app being dragged out leaves its slot empty.
+                            val lifted = session?.source == ItemSource.Dock(slot)
+                            AppIcon(
+                                app = app,
+                                onClick = { bounds -> onClick(app, bounds) },
+                                onLongClick = { bounds -> onLongClick(slot, app, bounds) },
+                                showLabel = false,
+                                badge = badgeFor(app),
+                                badgeStyle = badgeStyle,
+                                modifier = addApp.then(if (lifted) Modifier.graphicsLayer { alpha = 0f } else Modifier),
+                            )
+                        }
+                    }
+                }
+            }
+        }
+        if (!allSlots && apps.isNotEmpty() && apps.all { it == null }) {
+            // Nothing in the dock: nothing to see, but TalkBack can still add an app.
             Box(
                 Modifier
                     .weight(1f)
                     .fillMaxHeight()
-                    .onGloballyPositioned { target.slot(slot, it) },
-                contentAlignment = Alignment.Center,
-            ) {
-                if (hovered == slot) SlotHighlight()
-                if (app != null) {
-                    // The app being dragged out leaves its slot empty.
-                    val lifted = session?.source == ItemSource.Dock(slot)
-                    AppIcon(
-                        app = app,
-                        onClick = { bounds -> onClick(app, bounds) },
-                        onLongClick = { bounds -> onLongClick(slot, app, bounds) },
-                        showLabel = false,
-                        badge = badgeFor(app),
-                        badgeStyle = badgeStyle,
-                        modifier = if (lifted) Modifier.graphicsLayer { alpha = 0f } else Modifier,
-                    )
-                } else {
-                    EmptySlot(onClick = { onEmptySlotClick(slot) })
-                }
-            }
+                    .semantics {
+                        contentDescription = addLabel
+                        role = Role.Button
+                        onClick { onEmptySlotClick(0); true }
+                    },
+            )
         }
     }
 }
@@ -130,30 +156,6 @@ private class DockDropTarget(slots: Int) : DropTarget(DropTarget.PRIORITY_DOCK) 
         val b = slotBounds((spot as? DropSpot.Dock)?.slot ?: return null) ?: return null
         val half = iconPx / 2f
         return Rect(b.center.x - half, b.center.y - half, b.center.x + half, b.center.y + half)
-    }
-}
-
-@Composable
-private fun EmptySlot(onClick: () -> Unit) {
-    val description = stringResource(R.string.dock_add_app)
-    Canvas(
-        Modifier
-            .size(HomeDimens.IconSize)
-            .semantics { contentDescription = description }
-            .clickable(interactionSource = remember { MutableInteractionSource() }, indication = null, onClick = onClick),
-    ) {
-        val stroke = 1.5.dp.toPx()
-        drawRoundRect(
-            color = Color.White.copy(alpha = 0.35f),
-            topLeft = Offset(stroke, stroke),
-            size = size.copy(width = size.width - 2 * stroke, height = size.height - 2 * stroke),
-            cornerRadius = CornerRadius(size.minDimension * 0.3f),
-            style = Stroke(width = stroke, pathEffect = PathEffect.dashPathEffect(floatArrayOf(10f, 8f))),
-        )
-        val c = center
-        val arm = size.minDimension * 0.14f
-        drawLine(Color.White.copy(alpha = 0.5f), Offset(c.x - arm, c.y), Offset(c.x + arm, c.y), stroke)
-        drawLine(Color.White.copy(alpha = 0.5f), Offset(c.x, c.y - arm), Offset(c.x, c.y + arm), stroke)
     }
 }
 

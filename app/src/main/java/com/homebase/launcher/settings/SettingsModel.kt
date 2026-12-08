@@ -29,6 +29,12 @@ interface SettingsSystem {
 
     /** Opens Home Base's notification access page. */
     fun openNotificationAccess() {}
+
+    /** Whether Home Base's screen-off service is on (needed by double tap to turn off screen). */
+    fun screenLockOn(): Boolean = true
+
+    /** Opens Settings > Accessibility, where Home Base's screen-off service is turned on. */
+    fun openAccessibilitySettings() {}
 }
 
 /** The settings pages. */

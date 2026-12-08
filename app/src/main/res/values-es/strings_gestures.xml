@@ -1,0 +1,14 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="home_edit_action">Editar pantalla Inicio</string>
+
+    <string name="settings_double_tap_sleep">Doble toque para apagar la pantalla</string>
+    <string name="settings_double_tap_sleep_summary">Toca dos veces un área vacía de la pantalla Inicio para apagar la pantalla.</string>
+    <string name="double_tap_sleep_access_title">Permitir que Home Base apague la pantalla</string>
+    <string name="double_tap_sleep_access_message">Home Base apaga la pantalla mediante un servicio de accesibilidad que solo bloquea el teléfono. En la siguiente pantalla, busca Home Base y actívalo.</string>
+    <string name="double_tap_sleep_needs_access">Para apagar la pantalla con un doble toque, activa Home Base en Accesibilidad.</string>
+
+    <string name="screen_lock_service_label">Home Base: Doble toque para apagar la pantalla</string>
+    <string name="screen_lock_service_summary">Apaga la pantalla al tocar dos veces un área vacía de la pantalla Inicio.</string>
+    <string name="screen_lock_service_description">Permite que Home Base apague la pantalla, como la tecla lateral, al tocar dos veces un área vacía de la pantalla Inicio. No lee la pantalla ni lo que escribes.</string>
+</resources>

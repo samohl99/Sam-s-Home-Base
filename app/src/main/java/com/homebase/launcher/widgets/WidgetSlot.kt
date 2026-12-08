@@ -2,7 +2,7 @@ package com.homebase.launcher.widgets
 
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.Image
-import androidx.compose.foundation.clickable
+import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Row
@@ -43,8 +43,8 @@ private val SlotCorner = 24.dp
 
 /**
  * Page 1's widget slot above the ring: one 4 x 1 row showing [HomeModel.layout]'s slot widget.
- * Empty, it's a faint dashed outline; tapping it opens the widget picker for one-row widgets.
- * Long-pressing the widget opens its menu.
+ * Empty, it's a faint dashed outline; tapping it opens the widget picker for one-row widgets and
+ * long-pressing it opens edit mode, as on any empty space. Long-pressing the widget opens its menu.
  */
 @Composable
 fun WidgetSlot(model: HomeModel, ui: HomeUiState, actions: HomeActions, modifier: Modifier = Modifier) {
@@ -59,7 +59,10 @@ fun WidgetSlot(model: HomeModel, ui: HomeUiState, actions: HomeActions, modifier
         contentAlignment = Alignment.Center,
     ) {
         if (id == null) {
-            EmptySlot(onClick = { ui.sheet = SheetRequest.Widgets(WidgetTarget.SLOT) })
+            EmptySlot(
+                onClick = { ui.sheet = SheetRequest.Widgets(WidgetTarget.SLOT) },
+                onLongClick = { if (ui.dnd.allowsLongPress()) ui.editMode = true },
+            )
         } else {
             // A narrow widget that can't stretch keeps its width, centred (like One UI).
             val columns = remember(host, id, host.cells) {
@@ -80,13 +83,20 @@ fun WidgetSlot(model: HomeModel, ui: HomeUiState, actions: HomeActions, modifier
     }
 }
 
+/** The empty slot's outline. Its long press plays the long-press haptic (combinedClickable's default). */
 @Composable
-private fun EmptySlot(onClick: () -> Unit) {
+private fun EmptySlot(onClick: () -> Unit, onLongClick: () -> Unit) {
     Box(
         Modifier
             .fillMaxSize()
             .clip(RoundedCornerShape(SlotCorner))
-            .clickable(role = Role.Button, onClickLabel = stringResource(R.string.widgets_slot_add), onClick = onClick),
+            .combinedClickable(
+                role = Role.Button,
+                onClickLabel = stringResource(R.string.widgets_slot_add),
+                onLongClickLabel = stringResource(R.string.home_edit_action),
+                onLongClick = onLongClick,
+                onClick = onClick,
+            ),
         contentAlignment = Alignment.Center,
     ) {
         Canvas(Modifier.fillMaxSize()) {

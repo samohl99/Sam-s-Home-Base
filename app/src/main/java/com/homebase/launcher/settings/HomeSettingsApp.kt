@@ -63,6 +63,7 @@ fun HomeSettingsApp(
     nav: SettingsNav = rememberSettingsNav(),
 ) {
     var askAccess by rememberSaveable { mutableStateOf(false) }
+    var askScreenLock by rememberSaveable { mutableStateOf(false) }
     val saveable = rememberSaveableStateHolder()
     // A page that was closed opens fresh next time: unsaved picks (grid, hidden apps) are dropped.
     LaunchedEffect(nav.stack) {
@@ -78,6 +79,12 @@ fun HomeSettingsApp(
         val wasOn = settings.badgesOn
         onUpdate { it.withBadgeStyle(style) }
         if (!wasOn && !status.notificationAccess) askAccess = true
+    }
+
+    /** Double tap to turn off screen needs Home Base's accessibility service: asks for it when it's off. */
+    fun setDoubleTapToSleep(on: Boolean) {
+        onUpdate { it.copy(doubleTapToSleep = on) }
+        if (on && !system.screenLockOn()) askScreenLock = true
     }
 
     BackHandler(enabled = nav.stack.size > 1) { nav.pop() }
@@ -102,6 +109,7 @@ fun HomeSettingsApp(
                         status = status,
                         onUpdate = onUpdate,
                         onBadges = ::setBadges,
+                        onDoubleTapToSleep = ::setDoubleTapToSleep,
                         onOpen = nav::push,
                         system = system,
                     )
@@ -154,6 +162,23 @@ fun HomeSettingsApp(
                 },
             )
         }
+
+        if (askScreenLock) {
+            OneUiDialog(
+                title = stringResource(R.string.double_tap_sleep_access_title),
+                message = stringResource(R.string.double_tap_sleep_access_message),
+                dismissText = stringResource(R.string.settings_cancel),
+                confirmText = stringResource(R.string.settings_access_go),
+                onDismiss = {
+                    askScreenLock = false
+                    onUpdate { it.copy(doubleTapToSleep = false) } // it can't work without the service
+                },
+                onConfirm = {
+                    askScreenLock = false
+                    system.openAccessibilitySettings()
+                },
+            )
+        }
     }
 }
 
@@ -164,6 +189,7 @@ private fun MainSettingsPage(
     status: SettingsStatus,
     onUpdate: ((HomeSettings) -> HomeSettings) -> Unit,
     onBadges: (Boolean) -> Unit,
+    onDoubleTapToSleep: (Boolean) -> Unit,
     onOpen: (SettingsPage) -> Unit,
     system: SettingsSystem,
 ) {
@@ -222,6 +248,13 @@ private fun MainSettingsPage(
                 summary = stringResource(R.string.settings_swipe_down_summary),
                 checked = settings.swipeDownForNotifications,
                 onCheckedChange = { on -> onUpdate { it.copy(swipeDownForNotifications = on) } },
+            )
+            RowDivider()
+            SwitchRow(
+                title = stringResource(R.string.settings_double_tap_sleep),
+                summary = stringResource(R.string.settings_double_tap_sleep_summary),
+                checked = settings.doubleTapToSleep,
+                onCheckedChange = onDoubleTapToSleep,
             )
         }
         item(key = "planetsHeader") { SubHeader(stringResource(R.string.settings_planets)) }
