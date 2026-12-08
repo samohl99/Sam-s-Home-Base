@@ -14,6 +14,7 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.graphics.Color
+import com.homebase.launcher.settings.OneUiColors
 
 /**
  * One UI 8 surface colours for menus, open folders and pickers, light or dark with the system
@@ -51,7 +52,8 @@ data class PopupColors(
             secondaryText = Color(0xFF6B6B6B),
             icon = Color(0xFF2E2E2E),
             divider = Color(0x1F000000),
-            accent = Color(0xFF3E91FF),
+            // One accent per mode across the app: light mode's blue, as in Ajustes and the Apps screen.
+            accent = OneUiColors.Light.accent,
             menuDim = Color(0x33000000),
             folderDim = Color(0x66000000),
             isDark = false,
@@ -66,7 +68,7 @@ data class PopupColors(
             secondaryText = Color(0xFFA6A6A6),
             icon = Color(0xFFE8E8E8),
             divider = Color(0x29FFFFFF),
-            accent = Color(0xFF3E91FF),
+            accent = OneUiColors.Dark.accent,
             menuDim = Color(0x4D000000),
             folderDim = Color(0x80000000),
             isDark = true,

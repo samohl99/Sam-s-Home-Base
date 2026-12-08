@@ -431,6 +431,36 @@ class AppDrawerTest {
         assertEquals(listOf("folderAdd:${Fixtures.folder.id}:A2#0"), actions.calls)
     }
 
+    /** A touch cancelled mid-drag (a call, the screen turning off) puts the app back instead of dropping it. */
+    @Test
+    fun cancelledDrag_movesNothing_andMakesNoFolder() {
+        showDrawer()
+        val before = center("A2")
+        val from = iconCenter("A2")
+        val ontoApp = iconCenter("B1")
+        val roomAt = with(compose.density) { iconCenter("A6") + Offset(0f, 46.dp.toPx()) }
+        compose.onRoot().performTouchInput {
+            down(from)
+            move(delayMillis = viewConfiguration.longPressTimeoutMillis + 100)
+            moveTo(from + Offset(40f, 0f))
+            // Over A6's label until the others have made room (a lift here would move A2)...
+            moveTo(roomAt, delayMillis = 50)
+            move(delayMillis = 300)
+            // ...then over B1's icon (a lift here would make a folder), and the touch is cancelled.
+            moveTo(ontoApp, delayMillis = 50)
+            move(delayMillis = 200)
+            cancel()
+        }
+        compose.waitForIdle()
+        assertTrue(actions.calls.isEmpty())
+        assertTrue(actions.launched.isEmpty())
+        // A2 is back in its place, and the next touch works as usual.
+        assertEquals(before, center("A2"))
+        compose.onNodeWithContentDescription("A3").performClick()
+        compose.waitForIdle()
+        assertEquals(listOf("A3"), actions.launched)
+    }
+
     @Test
     fun alphabeticalOrder_longPressAndMove_doesNotRearrange() {
         showDrawer(Fixtures.model(layout = Fixtures.layout(drawerSort = DrawerSort.ALPHABETICAL)))

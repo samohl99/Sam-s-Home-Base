@@ -4,27 +4,66 @@ An Android home screen (launcher) for a Galaxy S26+, written in Kotlin with Jetp
 It looks and behaves like Samsung One UI Home, except on home pages 1 and 2: there, apps sit on a
 tilted ring around a planet, and you spin the ring to bring an app to the front.
 
+## What's built
+
+1. **The rings.** Page 1 (10 apps, with a widget slot above the ring) and page 2 (up to 12 apps),
+   spin gestures, snapping, and rotation that survives a reboot.
+2. **One UI parts:** the dock (the same 4 apps on every page), page dots, the swipe-up Apps screen
+   with search, folders, the long-press app menu with shortcuts, and notification badges.
+3. **Widgets and settings:** page 1's widget slot, the page 3 widget page and the home settings
+   screen (Ajustes).
+4. **Drag and drop:** long-press an app and drag it between the rings, the dock, folders, the
+   widget page and the Apps screen.
+
+On first run the rings are filled with stock Galaxy apps (Cámara, Galería, Play Store and so on),
+then the rest of your apps in alphabetical order. Rearrange them however you like.
+
 ## Run it on your phone
 
 1. In Android Studio: **File > Open** this folder (or pull the branch into your existing clone).
 2. Let Gradle sync. If Studio offers to download Android SDK Platform 37, accept.
 3. Plug in the phone (USB debugging on), pick it in the device menu, press **Run**.
 
-Home Base opens like a normal app, so you can try it without replacing One UI Home.
-To try it as your real home screen: **Settings > Apps > Choose default apps > Home app > Home Base**.
-Switch back the same way. Until the app drawer exists (stage 2), keep One UI Home as the default.
+That installs the debug build. For daily use, install the release build, which is smaller and
+faster: open **Build Variants** (View > Tool Windows > Build Variants), set **app** to **release**,
+then press **Run**. It's signed with the same debug key, so it installs over the debug build and
+keeps your layout. Switch the variant back to **debug** to debug again.
 
-## Add the planets
+## Set it up
 
-Put your Blender renders here, keeping these names:
+- **Make it your home screen.** Open Ajustes (long-press an empty spot on the home screen, then
+  **Ajustes**; or on the Apps screen, the 3-dot menu, then **Ajustes**) and tap **Establecer** on
+  the card at the top. Or use Android's settings: **Ajustes > Aplicaciones > Elegir aplicaciones
+  predeterminadas > Aplicación de inicio > Home Base**. Switch back to One UI Home the same way.
+  Home Base only gets app shortcuts in the long-press menu while it's the default home app.
+- **Allow notification access for badges.** Badges count your notifications, so Home Base needs
+  notification access. In Ajustes, open **Insignias de iconos de aplicación**; switching badges on
+  shows a dialog that goes straight to the right system screen. Until then the row says
+  "Se necesita acceso a notificaciones".
+- **Add widgets.** Long-press an empty spot on the home screen and tap **Widgets**, pick an app,
+  pick a widget, then tap **Añadir**. It goes on the widget page (page 3). For page 1's slot, tap
+  the dashed outline above the ring: it lists the one-row widgets that fit there. Long-press a
+  widget for its menu (Eliminar, Ajustes del widget) and handles to resize it. An app's long-press
+  menu also has **Widgets** when that app has some.
+
+## The planets
+
+The planet images are in `app/src/main/res/drawable-nodpi/`:
 
 ```
-app/src/main/res/drawable-nodpi/planet_1.png   (page 1, the blue planet with moons)
-app/src/main/res/drawable-nodpi/planet_2.png   (page 2, the purple planet with rings)
+planet_1.png   (page 1, the blue planet with moons)
+planet_2.png   (page 2, the purple planet with rings)
 ```
 
-Rebuild; no code changes needed. Until a file is there, a shaded placeholder sphere is drawn.
-The PNGs need a transparent background.
+To use other renders, replace these files with PNGs of the same names (transparent background,
+planet centred) and rebuild; no code changes needed. If a file is missing, a shaded placeholder
+sphere is drawn instead. A new image may need `planetScale` and `planetSphereRadius` adjusting
+(below).
+
+The images are decoded once per process, in the background while the home screen starts, so its
+first frame doesn't wait for them. The 1024 px renders are drawn about 1.2x enlarged on a FHD+
+screen, 1.6x on QHD+ and up to 2.2x with *Planeta de la página N* at its maximum; renders of
+about 2048 px stay sharp in every case.
 
 ## Adjust the look
 
@@ -37,10 +76,13 @@ Everything about a ring is in `RingConfig`, set per page in
 | `planetSphereRadius` | The sphere's radius inside the PNG, so taps behind the planet are blocked in the right place |
 | `ringRadius` | Ring width |
 | `viewElevationDeg` | Tilt: 90 = flat circle seen from above, lower = more edge-on |
-| `rollDeg` | Rotates the ring in the screen plane; `-14f` on page 2 follows that planet's own rings |
+| `rollDeg` | Rotates the ring in the screen plane (0 on both pages; page 2's comment says what `-14f` would do) |
 | `frontScale`, `nearScale`, `backScale` | App sizes at the front, near the front, and at the back |
 | `iconSize` | Base icon size (One UI uses 60dp) |
-| `showOrbit` | Faint line along the ring |
+| `showOrbit` | Faint line along the ring (off on page 2, whose planet has its own rings) |
+
+On the phone, Ajustes has the grid sizes for the widget page and the Apps screen, the layout lock,
+hidden apps and the badge style. The Apps screen's order is in its 3-dot menu (Ordenar).
 
 ## How the home screen behaves
 
@@ -49,21 +91,43 @@ Everything about a ring is in `RingConfig`, set per page in
   Front apps are larger; back apps are smaller and pass behind the planet. Tap opens an app,
   long-press opens the app menu. Each page remembers its rotation, also after a reboot.
 - **Page swipes:** a horizontal swipe that starts anywhere off the ring changes pages.
+- **Swipe up:** opens the Apps screen.
+- **Long-press an empty spot:** edit mode, with Fondos de pantalla y estilo, Temas, Widgets and
+  Ajustes.
 - **Home button:** on the home screen it returns to page 1; coming home from an app keeps your page.
 - **Back:** does nothing on the home screen.
 
-## Build stages
-
-1. **Done: the ring.** Rings on pages 1 (10 apps, widget slot above) and 2 (up to 12 apps),
-   gestures, persistence, wallpaper behind everything, registered as a HOME app.
-   The long-press menu and app picker are plain stand-ins so the rings can be arranged now.
-2. **One UI parts**, each matched to a screenshot of the real thing: dock (same 4 apps on every page),
-   page indicator, swipe-up app drawer with search, folders, long-press app menu, notification badges.
-3. **Widgets:** the page 1 widget slot and the page 3 widget page (AppWidgetHost), plus home settings.
-
 ## Tests
 
-`./gradlew :app:testDebugUnitTest` runs the ring maths tests and Robolectric tests that drive the
-real pager with fake apps on an S26+-sized screen. They check that drags on the ring spin it,
-swipes elsewhere change pages, vertical swipes are left alone, and tap/long-press reach the right
-app. They also save screenshots to `app/build/screenshots/`.
+`./gradlew :app:testDebugUnitTest` runs plain unit tests and Robolectric tests on an S26+-sized
+screen (384 x 832 dp) with fake apps and widgets. The screen tests save screenshots to
+`app/build/screenshots/`.
+
+| Test class | What it checks |
+| --- | --- |
+| `RingGeometryTest`, `RingStateTest` | Ring maths: positions, sizes, hit testing, snapping, flings |
+| `HomePagesTest` | Each page's ring is about as tall as its planet, so the back apps pass behind it |
+| `PlanetImagesTest` | Planets decode once, off the main thread, before the first frame; missing ones show the placeholder |
+| `HomeScreenTest` | The real home screen: pager, rings, dots, dock, edit mode, drawer, gesture rules |
+| `HomeModelTest` | Apps screen order, hidden apps, grid contents and the saved layout |
+| `DefaultRingAppsTest` | First-run ring apps: stock apps first, no repeats, no dock or work-profile apps |
+| `SystemActionsTest` | Edit mode's Temas and Fondos de pantalla y estilo open the right Samsung screens |
+| `AppDrawerTest` | The Apps screen: paging, search, the 3-dot menu, drag to rearrange |
+| `AppSearchTest` | Search ignores accents and case and ranks names starting with the query first |
+| `AppSearchScreensTest` | The app picker and Ajustes > Ocultar aplicaciones search the same way |
+| `AccentColorsTest` | One accent colour per mode across Ajustes, menus, pickers and the Apps screen |
+| `FolderPopupTest` | Open folders: launching, renaming, colours, adding and removing apps, paging |
+| `AppPickerSheetTest` | The app picker: grid, search, single pick and multi-select |
+| `AppPopupTest` | The long-press app menu: its options, buttons, shortcuts and Select |
+| `DragAndDropTest` | Drag and drop through the real home screen |
+| `DragMovesTest` | Every drag-and-drop move is saved correctly and never loses or duplicates an app |
+| `BadgeCounterTest` | Badge counting rules on plain notification data |
+| `BadgeListenerServiceTest` | The notification listener with real notifications |
+| `HomeSettingsScreenTest` | Ajustes in Spanish: every control saves |
+| `GridPickerScreenTest` | The grid pickers: full title in Spanish, previews like the real screens |
+| `SettingsStoreTest` | Settings survive a restart |
+| `WidgetPageTest` | The widget page, page 1's slot and the widget menu |
+| `WidgetPickerTest` | The widget picker sheet |
+| `WidgetCatalogTest` | Which widgets the picker shows, and how it groups, sorts and searches them |
+| `WidgetSizesTest` | Widget cell maths on the 4 x 6 widget page |
+| `LauncherAppWidgetHostViewTest` | A widget's own long press and list detection |

@@ -91,7 +91,9 @@ import kotlin.math.abs
  * Settings). Swipe down anywhere to close it; tap an app to open it, long press for its menu and
  * then drag to rearrange (custom order) or drop it on another app to make a folder.
  *
- * Always composed (it shows nothing while closed), so it reopens on the page it was left on.
+ * Always called by the home screen: while closed it keeps only its state (page, search field,
+ * drag, voice search) and the search index, and composes nothing on screen, so it reopens on the
+ * page it was left on. The pages, dots and search pill are composed again at each opening.
  */
 @Composable
 fun AppDrawer(model: HomeModel, ui: HomeUiState, actions: HomeActions, modifier: Modifier = Modifier) {
@@ -192,6 +194,9 @@ internal fun AppsScreen(
         }
     }
 
+    // Built while closed (only when the apps change), not in the first frame of each opening.
+    val searchIndex = remember(model.apps, model.settings.hiddenApps) { AppSearch.index(model.apps, model.settings.hiddenApps) }
+
     if (!visible) return
 
     val density = LocalDensity.current
@@ -202,7 +207,6 @@ internal fun AppsScreen(
     if (blur) WindowBlurBehind(progress = { ui.drawer.progress })
     KeyboardDoesNotPan(active = state.searching)
 
-    val searchIndex = remember(model.apps, model.settings.hiddenApps) { AppSearch.index(model.apps, model.settings.hiddenApps) }
     // Pages fade out and results in when searching; read in draw lambdas, or via derived states.
     val searchFade = animateFloatAsState(if (state.searching) 1f else 0f, tween(220), label = "search")
     val pagesShown by remember { derivedStateOf { searchFade.value < 1f } }

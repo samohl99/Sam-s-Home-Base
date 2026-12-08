@@ -34,6 +34,7 @@ import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.Path
 import androidx.compose.ui.graphics.drawscope.DrawScope
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.res.stringResource
@@ -75,7 +76,8 @@ fun GridPickerScreen(
             .background(colors.background)
             .padding(settingsInsets().asPaddingValues()),
     ) {
-        OneUiToolbar(title = title, onBack = onCancel, titleAlpha = { 1f })
+        // No expanded title on this screen: a long title ("Cuadrícula de la pantalla Aplicaciones") wraps.
+        OneUiToolbar(title = title, onBack = onCancel, titleAlpha = { 1f }, maxLines = 2)
         Box(
             contentAlignment = Alignment.Center,
             modifier = Modifier.weight(1f).fillMaxWidth().padding(top = 8.dp, bottom = 16.dp),
@@ -194,29 +196,31 @@ fun GridPreview(kind: GridKind, columns: Int, rows: Int, modifier: Modifier = Mo
                 for (y in widgetRows until rows) for (x in 0 until columns) {
                     previewIcon(side + x * cw, gridTop + y * ch, cw, ch, PreviewIconColors[i++ % PreviewIconColors.size], label = true)
                 }
-                pageDots(dotsY, count = 3, current = 2)
+                // The widget page (the third) is the one this grid applies to; the house is the main page.
+                pageDots(dotsY, count = 3, current = 2, homeIndex = 0)
                 val dw = (w - 2 * side) / 4
                 for (x in 0 until 4) previewIcon(side + x * dw, dockTop, dw, h * 0.11f, PreviewIconColors[(x + 3) % PreviewIconColors.size], label = false)
             }
             GridKind.APPS -> {
+                // Like the Apps screen: the grid from the top, page dots, then the search pill at the bottom.
                 drawRect(Color.Black.copy(alpha = 0.45f))
-                // Search bar.
-                val pillH = h * 0.042f
-                drawRoundRect(
-                    Color.White.copy(alpha = 0.2f),
-                    topLeft = Offset(side * 1.6f, h * 0.06f),
-                    size = Size(w - side * 3.2f, pillH),
-                    cornerRadius = CornerRadius(pillH / 2f),
-                )
-                val gridTop = h * 0.13f
-                val gridBottom = h * 0.9f
+                val gridTop = h * 0.07f
+                val gridBottom = h * 0.84f
                 val cw = (w - 2 * side) / columns
                 val ch = (gridBottom - gridTop) / rows
                 var i = 0
                 for (y in 0 until rows) for (x in 0 until columns) {
                     previewIcon(side + x * cw, gridTop + y * ch, cw, ch, PreviewIconColors[(i++ * 3) % PreviewIconColors.size], label = true)
                 }
-                pageDots(h * 0.94f, count = 2, current = 0)
+                pageDots(h * 0.865f, count = 2, current = 0)
+                // Search pill.
+                val pillH = h * 0.042f
+                drawRoundRect(
+                    Color.White.copy(alpha = 0.2f),
+                    topLeft = Offset(side * 1.6f, h * 0.9f),
+                    size = Size(w - side * 3.2f, pillH),
+                    cornerRadius = CornerRadius(pillH / 2f),
+                )
             }
         }
     }
@@ -240,11 +244,35 @@ private fun DrawScope.previewIcon(left: Float, top: Float, cw: Float, ch: Float,
     }
 }
 
-private fun DrawScope.pageDots(y: Float, count: Int, current: Int) {
+/** Page dots like the real ones: the page at [homeIndex] (if any) is a small house. */
+private fun DrawScope.pageDots(y: Float, count: Int, current: Int, homeIndex: Int = -1) {
     val r = size.width * 0.009f
-    val gap = r * 4f
+    val gap = r * 5f
     val start = size.width / 2f - gap * (count - 1) / 2f
     for (i in 0 until count) {
-        drawCircle(Color.White.copy(alpha = if (i == current) 0.95f else 0.45f), radius = r, center = Offset(start + i * gap, y))
+        val color = Color.White.copy(alpha = if (i == current) 0.95f else 0.45f)
+        val c = Offset(start + i * gap, y)
+        if (i == homeIndex) previewHouse(c, r, color) else drawCircle(color, radius = r, center = c)
     }
+}
+
+/** The home page indicator's house, sized for dots of radius [r] (the real one: 11 x 10 dp for 3 dp dots). */
+private fun DrawScope.previewHouse(c: Offset, r: Float, color: Color) {
+    val w = r * 11f / 3f
+    val h = r * 10f / 3f
+    val roof = h * 0.45f
+    val left = c.x - w / 2f
+    val top = c.y - h / 2f
+    val wall = w * 0.18f
+    val path = Path().apply {
+        moveTo(c.x, top)
+        lineTo(left + w, top + roof)
+        lineTo(left + w - wall, top + roof)
+        lineTo(left + w - wall, top + h)
+        lineTo(left + wall, top + h)
+        lineTo(left + wall, top + roof)
+        lineTo(left, top + roof)
+        close()
+    }
+    drawPath(path, color)
 }

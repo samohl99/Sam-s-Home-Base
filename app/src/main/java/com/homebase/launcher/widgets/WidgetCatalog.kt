@@ -8,8 +8,8 @@ import androidx.compose.ui.graphics.ImageBitmap
 import com.homebase.launcher.data.AppEntry
 import com.homebase.launcher.ui.SheetRequest
 import com.homebase.launcher.ui.WidgetTarget
+import com.homebase.launcher.ui.drawer.AppSearch
 import java.text.Collator
-import java.text.Normalizer
 
 /** One widget the picker offers: a provider in one user profile. */
 @Immutable
@@ -104,21 +104,15 @@ object WidgetCatalog {
      * matches. Case and accents are ignored ("calendario" finds "Calendário").
      */
     fun filter(apps: List<WidgetApp>, query: String): List<WidgetApp> {
-        val q = normalize(query.trim())
+        val q = AppSearch.fold(query)
         if (q.isEmpty()) return apps
         return apps.mapNotNull { app ->
-            if (normalize(app.label).contains(q)) {
+            if (AppSearch.fold(app.label).contains(q)) {
                 app
             } else {
-                val matching = app.widgets.filter { normalize(it.label).contains(q) }
+                val matching = app.widgets.filter { AppSearch.fold(it.label).contains(q) }
                 if (matching.isEmpty()) null else app.copy(widgets = matching)
             }
         }
     }
-
-    private val diacritics = Regex("\\p{Mn}+")
-
-    /** Lower case without accents, for matching. */
-    fun normalize(text: String): String =
-        Normalizer.normalize(text, Normalizer.Form.NFD).replace(diacritics, "").lowercase()
 }

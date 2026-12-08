@@ -17,7 +17,6 @@ import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.WindowInsets
-import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
@@ -38,11 +37,8 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.BasicTextField
 import androidx.compose.foundation.text.KeyboardActions
 import androidx.compose.foundation.text.KeyboardOptions
-import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.Icon
-import androidx.compose.material3.ModalBottomSheet
 import androidx.compose.material3.Text
-import androidx.compose.material3.rememberModalBottomSheetState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
@@ -80,10 +76,10 @@ import com.homebase.launcher.ui.HomeModel
 import com.homebase.launcher.ui.HomeUiState
 import com.homebase.launcher.ui.PickPurpose
 import com.homebase.launcher.ui.SheetRequest
+import com.homebase.launcher.ui.drawer.AppSearch
 import com.homebase.launcher.ui.popup.OneUiEaseOut
 import com.homebase.launcher.ui.popup.PopupColors
 import com.homebase.launcher.ui.popup.popupColors
-import java.text.Normalizer
 
 /** Sizes of the One UI app picker grid. */
 private val SheetCorner = 26.dp
@@ -162,30 +158,6 @@ fun SelectAppsSheet(
         minSelection = 2,
         onConfirm = onCreateFolder,
     )
-}
-
-/** A plain app chooser in a bottom sheet window, for screens without the home overlay. Tap picks. */
-@OptIn(ExperimentalMaterial3Api::class)
-@Composable
-fun AppPickerList(title: String, apps: List<AppEntry>, onDismiss: () -> Unit, onPick: (AppEntry) -> Unit) {
-    val colors = popupColors()
-    ModalBottomSheet(
-        onDismissRequest = onDismiss,
-        sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true),
-        containerColor = colors.sheet,
-    ) {
-        AppGridContent(
-            title = title,
-            apps = apps,
-            colors = colors,
-            onBack = onDismiss,
-            multiSelect = false,
-            selected = emptyList(),
-            onToggle = {},
-            onPick = onPick,
-            modifier = Modifier.fillMaxHeight(0.92f),
-        )
-    }
 }
 
 /**
@@ -280,10 +252,10 @@ private fun AppGridContent(
     modifier: Modifier = Modifier,
 ) {
     var query by remember { mutableStateOf("") }
-    val folded = remember(apps) { apps.map { it to foldForSearch(it.label) } }
-    val shown = remember(folded, query) {
-        val q = foldForSearch(query.trim())
-        if (q.isEmpty()) apps else folded.filter { (_, label) -> label.contains(q) }.map { it.first }
+    // Searched like the Apps screen: names starting with the query first, accents and case ignored.
+    val index = remember(apps) { AppSearch.index(apps, hidden = emptySet()) }
+    val shown = remember(index, query) {
+        if (AppSearch.fold(query).isEmpty()) apps else AppSearch.search(index, query)
     }
     val heading = if (multiSelect && selected.isNotEmpty()) {
         pluralStringResource(R.plurals.popup_picker_selected, selected.size, selected.size)
@@ -490,9 +462,3 @@ private fun BarButton(label: String, colors: PopupColors, enabled: Boolean, onCl
         )
     }
 }
-
-/** Lower case without accents, so "camara" finds "Cámara". */
-internal fun foldForSearch(text: String): String =
-    Normalizer.normalize(text, Normalizer.Form.NFD).replace(Diacritics, "").lowercase()
-
-private val Diacritics = Regex("\\p{Mn}+")

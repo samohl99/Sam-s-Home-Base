@@ -52,6 +52,7 @@ class MainActivity : ComponentActivity() {
         // Back does nothing on the home screen.
         onBackPressedDispatcher.addCallback(this) { }
 
+        HomePages.preloadPlanets(this)
         setContent {
             val context = LocalContext.current
             val colors = if (isSystemInDarkTheme()) dynamicDarkColorScheme(context) else dynamicLightColorScheme(context)

@@ -9,12 +9,12 @@
     <string name="settings_search">Buscar</string>
     <string name="settings_no_results">No se han encontrado resultados</string>
 
-    <string name="settings_default_home_title">Establecer Home Base como pantalla de inicio predeterminada</string>
+    <string name="settings_default_home_title">Establecer Home Base como aplicación de inicio predeterminada</string>
     <string name="settings_default_home_summary">Home Base se abrirá al pulsar Inicio o al cerrar una aplicación.</string>
     <string name="settings_default_home_button">Establecer</string>
 
     <string name="settings_home_grid">Cuadrícula de la pantalla Inicio</string>
-    <string name="settings_apps_grid">Cuadrícula de la pantalla de aplicaciones</string>
+    <string name="settings_apps_grid">Cuadrícula de la pantalla Aplicaciones</string>
     <string name="settings_grid_option">Cuadrícula de %1$d por %2$d</string>
     <string name="settings_grid_preview">Vista previa: %1$s</string>
 

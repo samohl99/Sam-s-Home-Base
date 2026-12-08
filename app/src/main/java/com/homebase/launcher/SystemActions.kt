@@ -4,6 +4,7 @@ import android.annotation.SuppressLint
 import android.content.ActivityNotFoundException
 import android.content.Context
 import android.content.Intent
+import android.content.pm.PackageManager
 import android.util.Log
 import android.widget.Toast
 import com.homebase.launcher.settings.HomeSettingsActivity
@@ -30,22 +31,42 @@ object SystemActions {
         start(context, Intent(context, HomeSettingsActivity::class.java))
     }
 
-    /** One UI's "Wallpaper and style", or whatever wallpaper picker the phone has. */
+    /**
+     * One UI's "Wallpaper and style": its screen directly, else the wallpaper picker that app
+     * offers for "set wallpaper", else whatever wallpaper pickers the phone has.
+     */
     fun openWallpaperPicker(context: Context) {
         val samsung = Intent().setClassName(SAMSUNG_WALLPAPER_PACKAGE, SAMSUNG_WALLPAPER_ACTIVITY)
-        if (!start(context, samsung, quiet = true)) {
-            start(context, Intent.createChooser(Intent(Intent.ACTION_SET_WALLPAPER), null))
+        if (start(context, samsung, quiet = true)) return
+        val samsungPicker = Intent(Intent.ACTION_SET_WALLPAPER).setPackage(SAMSUNG_WALLPAPER_PACKAGE)
+        if (start(context, samsungPicker, quiet = true)) return
+        start(context, Intent.createChooser(Intent(Intent.ACTION_SET_WALLPAPER), null))
+    }
+
+    /**
+     * Galaxy Themes. It may have no Apps screen icon (no launcher entry), which doesn't mean it
+     * is missing: then its main screen is opened directly.
+     */
+    fun openThemes(context: Context) {
+        val intent = themesIntent(context.packageManager)
+        if (intent == null || !start(context, intent)) {
+            Toast.makeText(context, R.string.themes_unavailable, Toast.LENGTH_SHORT).show()
         }
     }
 
-    /** Galaxy Themes. */
-    fun openThemes(context: Context) {
-        val intent = context.packageManager.getLaunchIntentForPackage(THEMES_PACKAGE)
-        if (intent == null) {
-            Toast.makeText(context, R.string.themes_unavailable, Toast.LENGTH_SHORT).show()
-        } else {
-            start(context, intent)
+    /** How to open Galaxy Themes, or null if it isn't installed or has nothing to open. */
+    @Suppress("DEPRECATION") // the flag-int overloads work on every supported API level
+    private fun themesIntent(pm: PackageManager): Intent? {
+        try {
+            pm.getApplicationInfo(THEMES_PACKAGE, 0)
+        } catch (e: PackageManager.NameNotFoundException) {
+            return null
         }
+        pm.getLaunchIntentForPackage(THEMES_PACKAGE)?.let { return it }
+        val main = Intent(Intent.ACTION_MAIN).setPackage(THEMES_PACKAGE)
+        val activity = pm.queryIntentActivities(main, 0).firstOrNull { it.activityInfo?.exported == true }?.activityInfo
+            ?: return null
+        return main.setClassName(activity.packageName, activity.name)
     }
 
     private fun start(context: Context, intent: Intent, quiet: Boolean = false): Boolean = try {

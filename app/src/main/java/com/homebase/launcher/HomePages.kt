@@ -1,7 +1,10 @@
 package com.homebase.launcher
 
+import android.content.Context
 import androidx.compose.ui.graphics.Color
+import com.homebase.launcher.ui.ring.PlanetImageCache
 import com.homebase.launcher.ui.ring.RingConfig
+import kotlinx.coroutines.Job
 
 /** One ring home page. [id] is also its position in the pager. */
 data class RingPageSpec(val id: Int, val maxApps: Int, val hasWidgetSlot: Boolean, val config: RingConfig)
@@ -31,8 +34,12 @@ object HomePages {
             hasWidgetSlot = false,
             config = RingConfig(
                 planetDrawable = "planet_2",
-                planetScale = 1.0f, // keeps the planet's own rings on screen
-                viewElevationDeg = 46f, // a rounder ring leaves room for 12 apps at the sides
+                // Like page 1, the sphere is about as tall as the ring, so the back apps pass behind
+                // it; the planet's own rings (about 83% of the PNG wide) still fit across the screen.
+                planetScale = 1.12f,
+                // Flatter than page 1's ring to bring the back apps down behind the smaller sphere,
+                // yet round enough that the 12 apps at the sides only just touch.
+                viewElevationDeg = 35f,
                 planetSphereRadius = 0.20f, // the purple planet's sphere is about 40% of its PNG
                 showOrbit = false, // the planet has its own rings
                 // rollDeg = -14f would line the apps up with that planet's own tilted rings.
@@ -40,4 +47,12 @@ object HomePages {
             ),
         ),
     )
+
+    /**
+     * Starts decoding every page's planet image on background threads. MainActivity calls it
+     * before setContent, so the home screen's first frame finds the planets ready instead of
+     * decoding them on the main thread (both pages compose up front).
+     */
+    fun preloadPlanets(context: Context, images: PlanetImageCache = PlanetImageCache.Shared): Job =
+        images.preload(context.resources, context.packageName, rings.map { it.config.planetDrawable })
 }

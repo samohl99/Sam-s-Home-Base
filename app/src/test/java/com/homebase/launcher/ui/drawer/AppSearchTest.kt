@@ -25,6 +25,8 @@ class AppSearchTest {
         assertEquals("camara", AppSearch.fold("Cámara"))
         assertEquals("telefono", AppSearch.fold(" TELÉFONO "))
         assertEquals("pinguino", AppSearch.fold("Pingüino"))
+        // ñ is an n with a tilde: "canon" finds "Cañón" (the app picker, Hidden apps and the widget picker fold the same way).
+        assertEquals("canon", AppSearch.fold("Cañón"))
     }
 
     @Test
