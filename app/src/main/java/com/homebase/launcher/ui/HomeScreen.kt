@@ -117,6 +117,7 @@ import com.homebase.launcher.ui.ring.OrbitRing
 import com.homebase.launcher.ui.ring.RingDragPreview
 import com.homebase.launcher.ui.ring.RingProbe
 import com.homebase.launcher.ui.ring.RingState
+import com.homebase.launcher.ui.select.SelectionLayer
 import com.homebase.launcher.widgets.WidgetMenu
 import com.homebase.launcher.widgets.WidgetPage
 import com.homebase.launcher.widgets.WidgetPicker
@@ -193,9 +194,10 @@ fun HomeScreen(
         }
     }
 
-    // Coming back from an app shows the home pages, not the drawer or a menu.
+    // Coming back from an app shows the home pages, not the drawer, a menu or selection mode.
     LifecycleEventEffect(Lifecycle.Event.ON_STOP) {
         ui.dnd.cancel()
+        ui.selection = null
         ui.drawer.snapClosed()
         ui.popup = null
         ui.widgetMenu = null
@@ -203,7 +205,9 @@ fun HomeScreen(
         ui.sheet = null
     }
 
-    BackHandler(enabled = ui.hasOverlay || ui.drawer.isOpen || ui.editMode || ui.dnd.isActive) { ui.closeTop(scope) }
+    BackHandler(enabled = ui.hasOverlay || ui.drawer.isOpen || ui.editMode || ui.dnd.isActive || ui.selection != null) {
+        ui.closeTop(scope)
+    }
 
     val currentAsk by rememberUpdatedState(askBadgeAccess)
     SystemBars(ui, wallpaperDarkIcons, dimmed = { currentAsk })
@@ -371,6 +375,8 @@ internal fun HomeScreenContent(
             AppDrawer(model, ui, actions, Modifier.fillMaxSize())
 
             FolderPopupLayer(model, ui, actions)
+            // Selection mode's bar: above the Apps screen and an open folder, whose apps it acts on too.
+            SelectionLayer(model, ui, actions, pagerState)
             ui.widgetMenu?.let { WidgetMenu(it, model, ui, actions) }
             AppPopupLayer(model, ui, actions)
             when (val sheet = ui.sheet) {
@@ -417,7 +423,9 @@ internal fun HomeContent(
     // The animated value is read only in draw lambdas; composition follows just these (not every frame).
     val showDock by remember { derivedStateOf { edit < 1f } }
     val showBar by remember { derivedStateOf { edit > 0f } }
-    val homeIdle by remember(ui) { derivedStateOf { ui.isHomeIdle } }
+    // Pages turn from the dots and dock also in selection mode.
+    val pagesTurn by remember(ui) { derivedStateOf { ui.isHomeIdle || ui.isSelectingHome } }
+    val selection = ui.selection?.takeIf { it.surface == SelectSurface.HOME }
     val scope = rememberCoroutineScope()
     val openApps: () -> Unit = remember(ui, scope) { { if (ui.isHomeIdle) ui.drawer.open(scope) } }
 
@@ -435,11 +443,11 @@ internal fun HomeContent(
     val pages = remember { CoordinatesHolder() }
     val clearancePx = with(LocalDensity.current) { DragRoomClearance.toPx() }
 
-    // While drag and drop's bars show at the top, the pages shrink towards their bottom so the bars
-    // cover none of their icons. Drop targets go by where things are on screen, so they follow; one
-    // that slides under a still finger is picked up at once.
+    // While drag and drop's bars (or selection mode's bar) show at the top, the pages shrink
+    // towards their bottom so the bars cover none of their icons. Drop targets go by where things
+    // are on screen, so they follow; one that slides under a still finger is picked up at once.
     val room = remember { Animatable(0f) }
-    val makeRoom = ui.dnd.makesRoom
+    val makeRoom = ui.dnd.makesRoom || selection != null
     LaunchedEffect(makeRoom) {
         room.animateTo(if (makeRoom) 1f else 0f, tween(DragRoomMillis)) { ui.dnd.targetsMoved() }
         withFrameNanos { } // drawn at the final size
@@ -478,6 +486,7 @@ internal fun HomeContent(
             // "+": an empty page after the last one (shown until edit mode ends, kept once it holds something).
             onAddPage = { ui.minGridPages = HomePages.gridPages(model.layout, ui) + 1 },
             dnd = ui.dnd,
+            selection = selection,
             modifier = Modifier
                 .weight(1f)
                 .fillMaxWidth()
@@ -498,7 +507,7 @@ internal fun HomeContent(
                 .scrollable(
                     state = pagerState,
                     orientation = Orientation.Horizontal,
-                    enabled = homeIdle,
+                    enabled = pagesTurn,
                     reverseDirection = ScrollableDefaults.reverseDirection(LocalLayoutDirection.current, Orientation.Horizontal, false),
                     flingBehavior = PagerDefaults.flingBehavior(pagerState),
                 ),
@@ -517,6 +526,7 @@ internal fun HomeContent(
                         dnd = ui.dnd,
                         // "Show Apps screen button on Home screen": opens the Apps screen.
                         onAppsButton = if (model.settings.showAppsButton) openApps else null,
+                        selection = selection,
                     )
                 }
                 if (showBar) {
@@ -581,6 +591,8 @@ internal fun HomePager(
     addPageAt: Int? = null,
     onAddPage: () -> Unit = {},
     dnd: DragController? = null,
+    /** Selection mode on Home: ring apps get check circles, and a tap ticks or unticks one. */
+    selection: Selection? = null,
 ) {
     var fullWidth by remember { mutableIntStateOf(0) }
     // Neighbouring pages peek in by the space the shrunken page leaves free. (Read here, as it's the
@@ -616,6 +628,7 @@ internal fun HomePager(
                     widgetSlot = widgetSlot,
                     dnd = dnd,
                     pageIndex = pageIndex,
+                    selection = selection,
                 )
             } else {
                 HomePages.gridPageOf(pageIndex)?.let { widgetPage(it) }
@@ -683,8 +696,10 @@ private fun RingPage(
     widgetSlot: @Composable (Modifier) -> Unit,
     dnd: DragController? = null,
     pageIndex: Int = page.spec.id,
+    selection: Selection? = null,
 ) {
     val ringState = remember { RingState() }
+    val source = ItemSource.Ring(page.spec.id)
     val keys = remember(page.apps) { page.apps.map { it.key } }
 
     // Restore the saved rotation, and keep the same app in front when apps are added or removed.
@@ -718,13 +733,14 @@ private fun RingPage(
             apps = page.apps,
             config = page.spec.config,
             state = ringState,
-            onAppClick = onAppClick,
+            onAppClick = { app, bounds -> if (selection != null) selection.toggle(app.key, source) else onAppClick(app, bounds) },
             onAppLongClick = onAppLongClick,
             onFrontChanged = { index -> page.apps.getOrNull(index)?.let(onFrontChanged) },
             badgeFor = badgeFor,
             badgeStyle = badgeStyle,
             dragPreview = preview,
             probe = probe,
+            isSelected = selection?.let { s -> { app -> s.isSelected(app.key, source) } },
             modifier = Modifier.weight(1f).fillMaxWidth(),
         )
     }

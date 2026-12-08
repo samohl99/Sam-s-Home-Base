@@ -173,17 +173,20 @@ class DragController internal constructor(private val ui: HomeUiState) {
     /**
      * A long press on [item] (at [bounds], window px) opened its menu: moving the finger from here
      * picks it up. [sourcePage] is the home page it's on, [returnTo] where it flies back to.
-     * Does nothing when no home screen is showing or the home screen layout is locked (moving
-     * then only says so).
+     * Does nothing when no home screen is showing or in selection mode; while the home screen
+     * layout is locked, moving only says so.
      */
     fun arm(item: DragItem, source: ItemSource, bounds: Rect, sourcePage: Int? = null, returnTo: Rect = bounds) {
-        if (!isBound || session != null) return
+        if (!isBound || session != null || ui.selection != null) return
         armed = Armed(item, source, bounds, lastPointer, sourcePage, returnTo, locked = model.settings.lockLayout)
         claimed = true
     }
 
-    /** Whether a long press may open a menu now (not while something is lifted). */
-    fun allowsLongPress(): Boolean = session == null
+    /**
+     * Whether a long press may open a menu (or edit mode) now: not while something is lifted, nor
+     * in selection mode, where a tap ticks apps and a long press does nothing.
+     */
+    fun allowsLongPress(): Boolean = session == null && ui.selection == null
 
     // ---- Called by the root gesture (window px) ----
 
