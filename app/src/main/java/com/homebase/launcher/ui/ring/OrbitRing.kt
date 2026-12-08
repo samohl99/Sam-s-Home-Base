@@ -85,6 +85,16 @@ import kotlin.math.roundToInt
  * smaller and behind the planet. Touches that start off the ring, or that move vertically, are
  * left alone so the pager and the home screen's swipes (drawer, notifications) still get them.
  *
+ * Drawn bottom to top (see [zIndexAt] and the layout's placement):
+ * - the whole planet image ([PlanetLayer.Backdrop]): its rings, moons, clouds and sphere;
+ * - the far half of the orbit line, and the apps on the far half of the ring, farthest first;
+ * - the planet's sphere again ([PlanetLayer.Sphere]), which hides those apps where they pass behind it;
+ * - the near half of the orbit line, and the apps on the near half (the two at the very sides
+ *   included), nearest last.
+ * So the ring runs inside anything the image has outside its sphere: a back app shows over the
+ * art's own rings or clouds, and only the sphere hides it. The gap a dragged app would drop into
+ * is drawn at its place in this order too, like an app there.
+ *
  * App bounds passed to the callbacks are in window coordinates.
  *
  * In selection mode ([isSelected] not null, it says which apps are ticked) every app has a check
@@ -227,7 +237,8 @@ fun OrbitRing(
                 OrbitArc(holder, config, back = true, Modifier.layoutId(OrbitBackId))
                 OrbitArc(holder, config, back = false, Modifier.layoutId(OrbitFrontId))
             }
-            Planet(config, Modifier.fillMaxSize().layoutId(PlanetId))
+            Planet(config, Modifier.fillMaxSize().layoutId(PlanetBackdropId), layer = PlanetLayer.Backdrop)
+            Planet(config, Modifier.fillMaxSize().layoutId(PlanetSphereId), layer = PlanetLayer.Sphere)
             if (dragPreview?.gap != null) GapMarker(iconMaxDp, Modifier.layoutId(GapId))
             apps.forEachIndexed { index, app ->
                 key(app.key) {
@@ -279,7 +290,7 @@ fun OrbitRing(
             val id = m.layoutId
             id to when (id) {
                 OrbitBackId, OrbitFrontId -> m.measure(full)
-                PlanetId -> m.measure(Constraints.fixed(planetPx, planetPx))
+                PlanetBackdropId, PlanetSphereId -> m.measure(Constraints.fixed(planetPx, planetPx))
                 GapId -> m.measure(Constraints.fixed(iconMaxPx.roundToInt(), iconMaxPx.roundToInt()))
                 else -> m.measure(Constraints())
             }
@@ -289,13 +300,13 @@ fun OrbitRing(
             val position = state.position // read here so spinning only re-places, never recomposes
             placeables.forEach { (id, p) ->
                 when (id) {
-                    OrbitBackId -> p.place(0, 0, zIndex = -3f)
-                    PlanetId -> p.place(
+                    PlanetBackdropId, PlanetSphereId -> p.place(
                         (geo.center.x - p.width / 2f).roundToInt(),
                         (geo.center.y - p.height / 2f).roundToInt(),
-                        zIndex = 0f,
+                        zIndex = if (id == PlanetBackdropId) BackdropZ else SphereZ,
                     )
-                    OrbitFrontId -> p.place(0, 0, zIndex = 0.5f)
+                    OrbitBackId -> p.place(0, 0, zIndex = OrbitBackZ)
+                    OrbitFrontId -> p.place(0, 0, zIndex = OrbitFrontZ)
                     GapId -> {
                         val t = geo.transformAtAngle(drag.gap.value * TWO_PI)
                         val s = t.scale / config.frontScale
@@ -303,7 +314,7 @@ fun OrbitRing(
                         val top = t.y - p.height / 2f
                         val x = floor(left).toInt()
                         val y = floor(top).toInt()
-                        p.placeWithLayer(x, y, zIndex = if (t.depth >= 0f) 1f + t.depth else -1f + t.depth) {
+                        p.placeWithLayer(x, y, zIndex = zIndexAt(t.depth)) {
                             translationX = left - x
                             translationY = top - y
                             scaleX = s
@@ -315,8 +326,7 @@ fun OrbitRing(
                         val turn = turnOf(id)
                         val t = if (turn != null) geo.transformAtAngle(turn * TWO_PI) else geo.transform(id, position)
                         val lifted = liftedKey != null && keys.getOrNull(id) == liftedKey
-                        // In front of the planet on the near half of the ring, behind it on the far half.
-                        val z = if (t.depth >= 0f) 1f + t.depth else -1f + t.depth
+                        val z = zIndexAt(t.depth)
                         val left = t.x - p.width / 2f
                         val top = t.y - iconMaxPx / 2f
                         val x = floor(left).toInt()
@@ -337,6 +347,25 @@ fun OrbitRing(
         }
     }
 }
+
+/**
+ * The zIndex of an app (or the drop gap) at [depth]: on the far half of the ring between the
+ * planet's backdrop and its sphere (-2 to -1), on the near half over the whole planet (1 to 2);
+ * nearer is higher.
+ */
+private fun zIndexAt(depth: Float): Float = if (RingGeometry.isBehindPlanet(depth)) -1f + depth else 1f + depth
+
+/** The whole planet image, under everything else. */
+private const val BackdropZ = -3f
+
+/** The far half of the orbit line: over the backdrop, under the back apps that run along it. */
+private const val OrbitBackZ = -2.5f
+
+/** The planet's sphere: over the back apps, under the front ones. */
+private const val SphereZ = 0f
+
+/** The near half of the orbit line: over the sphere, under the front apps. */
+private const val OrbitFrontZ = 0.5f
 
 /** Geometry from the last layout pass, shared with gesture handling and drawing (not snapshot state). */
 private class GeometryHolder {
@@ -448,7 +477,8 @@ private suspend fun AwaitPointerEventScope.consumeUntilUp() {
 
 private const val OrbitBackId = "orbitBack"
 private const val OrbitFrontId = "orbitFront"
-private const val PlanetId = "planet"
+private const val PlanetBackdropId = "planetBackdrop"
+private const val PlanetSphereId = "planetSphere"
 private const val GapId = "gap"
 private const val TWO_PI = (2 * PI).toFloat()
 

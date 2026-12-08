@@ -124,8 +124,10 @@ open class RecordingActions : HomeActions {
 }
 
 /** Saves this node as app/build/screenshots/<name>.png. */
-fun SemanticsNodeInteraction.saveAs(name: String) {
+fun SemanticsNodeInteraction.saveAs(name: String) = captureToImage().asAndroidBitmap().saveAs(name)
+
+/** Saves this bitmap as app/build/screenshots/<name>.png. */
+fun Bitmap.saveAs(name: String) {
     val dir = File("build/screenshots").apply { mkdirs() }
-    val bitmap = captureToImage().asAndroidBitmap()
-    File(dir, "$name.png").outputStream().use { bitmap.compress(Bitmap.CompressFormat.PNG, 100, it) }
+    File(dir, "$name.png").outputStream().use { compress(Bitmap.CompressFormat.PNG, 100, it) }
 }

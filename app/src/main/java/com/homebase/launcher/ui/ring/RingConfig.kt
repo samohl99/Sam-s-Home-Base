@@ -11,13 +11,15 @@ import androidx.compose.ui.unit.dp
  */
 @Immutable
 data class RingConfig(
-    /** Image name in res/drawable-nodpi, without ".png". A placeholder sphere is drawn until it exists. */
+    /** Image name in res/drawable-nodpi, without ".webp" or ".png". A placeholder sphere is drawn until it exists. */
     val planetDrawable: String,
-    /** Planet image width (the whole PNG, transparent margin included) as a fraction of the area width. */
+    /** Planet image width (the whole image, transparent margin included) as a fraction of the area width. */
     val planetScale: Float = 0.80f,
     /**
-     * Radius of the planet's sphere as a fraction of the PNG width. Apps behind the planet can't be
-     * tapped through this circle, and the placeholder is drawn at this size.
+     * Radius of the planet's sphere as a fraction of the image width, around the image's centre.
+     * Apps on the far half of the ring pass behind this circle of the image (and can't be tapped
+     * through it) but over the rest of the image: rings, moons or clouds sticking out past the
+     * sphere. The placeholder is drawn at this size.
      */
     val planetSphereRadius: Float = 0.24f,
     /** Horizontal radius of the ring. */
@@ -35,7 +37,10 @@ data class RingConfig(
     val backScale: Float = 0.55f,
     /** How sharply the size boost is focused on the single front app; higher = only the front app grows. */
     val frontFocus: Float = 8f,
-    /** Opacity of the app at the very back. */
+    /**
+     * Opacity of the app at the very back. Apps on the near half of the ring are opaque; those on
+     * the far half fade to this towards the back.
+     */
     val backAlpha: Float = 0.80f,
     /** A faint line along the ring. */
     val showOrbit: Boolean = true,
