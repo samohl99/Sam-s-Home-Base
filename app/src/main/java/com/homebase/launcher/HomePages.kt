@@ -1,7 +1,10 @@
 package com.homebase.launcher
 
+import android.content.Context
 import androidx.compose.ui.graphics.Color
+import com.homebase.launcher.ui.ring.PlanetImageCache
 import com.homebase.launcher.ui.ring.RingConfig
+import kotlinx.coroutines.Job
 
 /** One ring home page. [id] is also its position in the pager. */
 data class RingPageSpec(val id: Int, val maxApps: Int, val hasWidgetSlot: Boolean, val config: RingConfig)
@@ -44,4 +47,12 @@ object HomePages {
             ),
         ),
     )
+
+    /**
+     * Starts decoding every page's planet image on background threads. MainActivity calls it
+     * before setContent, so the home screen's first frame finds the planets ready instead of
+     * decoding them on the main thread (both pages compose up front).
+     */
+    fun preloadPlanets(context: Context, images: PlanetImageCache = PlanetImageCache.Shared): Job =
+        images.preload(context.resources, context.packageName, rings.map { it.config.planetDrawable })
 }

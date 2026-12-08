@@ -60,6 +60,11 @@ planet centred) and rebuild; no code changes needed. If a file is missing, a sha
 sphere is drawn instead. A new image may need `planetScale` and `planetSphereRadius` adjusting
 (below).
 
+The images are decoded once per process, in the background while the home screen starts, so its
+first frame doesn't wait for them. The 1024 px renders are drawn about 1.2x enlarged on a FHD+
+screen, 1.6x on QHD+ and up to 2.2x with *Planeta de la página N* at its maximum; renders of
+about 2048 px stay sharp in every case.
+
 ## Adjust the look
 
 Everything about a ring is in `RingConfig`, set per page in
@@ -102,6 +107,7 @@ screen (384 x 832 dp) with fake apps and widgets. The screen tests save screensh
 | --- | --- |
 | `RingGeometryTest`, `RingStateTest` | Ring maths: positions, sizes, hit testing, snapping, flings |
 | `HomePagesTest` | Each page's ring is about as tall as its planet, so the back apps pass behind it |
+| `PlanetImagesTest` | Planets decode once, off the main thread, before the first frame; missing ones show the placeholder |
 | `HomeScreenTest` | The real home screen: pager, rings, dots, dock, edit mode, drawer, gesture rules |
 | `HomeModelTest` | Apps screen order, hidden apps, grid contents and the saved layout |
 | `DefaultRingAppsTest` | First-run ring apps: stock apps first, no repeats, no dock or work-profile apps |
