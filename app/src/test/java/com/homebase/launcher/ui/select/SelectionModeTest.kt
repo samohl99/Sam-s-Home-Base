@@ -246,9 +246,68 @@ class SelectionModeTest {
         assertTrue("ringRemove:0:${a[0].key}" in actions.calls)
         assertTrue("dock:1:null" in actions.calls)
         assertTrue("gridRemove:item:c12" in actions.calls)
-        assertTrue("folderRemove:${gridFolder.id}:${c[14].key}" in actions.calls)
+        assertTrue("folderRemoveApps:${gridFolder.id}:${c[14].key}" in actions.calls)
         assertEquals(gridFolder.keys.drop(1), actions.layout.folders.getValue(gridFolder.id).keys)
         assertTrue(actions.launched.isEmpty())
+    }
+
+    /**
+     * Selects from C12 on page 3 and unticks it, then opens the grid folder ("Social"), ticks the
+     * apps [labels] in it, and taps Remove: only those apps are ticked.
+     */
+    private fun HomeHarness.removeFromTheGridFolder(vararg labels: String) {
+        toPage(2)
+        select("C12")
+        tap("C12")
+        tap("Social")
+        labels.forEach { tap(it) }
+        assertEquals(labels.size, ui.selection!!.items.count { it.source == ItemSource.InFolder(gridFolder.id) })
+        compose.onNodeWithText("${labels.size} selected").assertExists()
+        compose.onNodeWithText("Remove").performClick()
+        compose.waitForIdle()
+    }
+
+    @Test
+    fun remove_everyAppOfAFolderTicked_takesTheFolderAway_withNoneLeftOnHome() {
+        val actions = homeWithGrid()
+        val h = HomeHarness(compose, actions).apply { show() }
+        h.removeFromTheGridFolder("C15", "C16", "C17", "C18")
+
+        // All four leave the folder together: none of them stays behind in its cell.
+        val ticked = gridFolder.keys
+        assertTrue(actions.layout.gridItems.none { it.ref in ticked || it.ref == gridFolder.id })
+        assertTrue(actions.layout.folders.values.none { f -> f.keys.any { it in ticked } })
+        assertFalse(gridFolder.id in actions.layout.folders)
+        assertEquals(listOf("item:c12", "item:c13"), actions.layout.gridItems.map { it.id })
+        assertEquals(listOf("folderRemoveApps:${gridFolder.id}:${gridFolder.keys.joinToString(",")}"), actions.calls.filter { it.startsWith("folder") })
+        // The open folder closes, as it's gone.
+        assertNull(h.ui.selection)
+        assertNull(h.ui.folder)
+        assertTrue(actions.launched.isEmpty())
+    }
+
+    @Test
+    fun remove_bothAppsOfATwoAppFolderTicked_takesTheFolderAway() {
+        val pair = gridFolder.copy(keys = gridFolder.keys.take(2))
+        val actions = homeWithGrid().apply { layout = layout.copy(folders = layout.folders + (pair.id to pair)) }
+        val h = HomeHarness(compose, actions).apply { show() }
+        h.removeFromTheGridFolder("C15", "C16")
+
+        assertFalse(pair.id in actions.layout.folders)
+        assertTrue(actions.layout.gridItems.none { it.ref == c[14].key || it.ref == c[15].key || it.ref == pair.id })
+        assertNull(h.ui.folder)
+    }
+
+    @Test
+    fun remove_allButOneAppOfAFolderTicked_leavesTheOtherInTheFoldersCell() {
+        val actions = homeWithGrid()
+        val h = HomeHarness(compose, actions).apply { show() }
+        h.removeFromTheGridFolder("C15", "C16", "C18")
+
+        // As in One UI, a folder left with one app becomes that app, where the folder was.
+        assertFalse(gridFolder.id in actions.layout.folders)
+        assertEquals(GridItem("item:folder", c[16].key, 2, 0), actions.layout.gridItems.single { it.id == "item:folder" })
+        assertTrue(actions.layout.gridItems.none { it.ref == c[14].key || it.ref == c[15].key || it.ref == c[17].key })
     }
 
     @Test

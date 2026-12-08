@@ -169,11 +169,13 @@ internal fun createFolder(selection: Selection, ui: HomeUiState, actions: HomeAc
 /**
  * Remove: ends selection mode and takes every ticked app off Home, from wherever it was ticked
  * (the app menu's Remove for each). A ring keeps at least one app, as its menu doesn't offer
- * Remove for its last one.
+ * Remove for its last one. A folder's ticked apps leave it together, so a folder whose apps are
+ * all ticked goes with them (one at a time, its last app would take its place instead).
  */
 internal fun removeSelected(selection: Selection, ui: HomeUiState, actions: HomeActions, model: HomeModel) {
     ui.selection = null
     val ringLeft = model.pages.associateTo(HashMap()) { it.spec.id to it.apps.size }
+    val fromFolders = LinkedHashMap<String, MutableSet<String>>()
     selection.items.forEach { (key, source) ->
         when (source) {
             is ItemSource.Ring -> {
@@ -185,10 +187,11 @@ internal fun removeSelected(selection: Selection, ui: HomeUiState, actions: Home
             }
             is ItemSource.Dock -> actions.dockSet(source.slot, null)
             is ItemSource.Grid -> actions.gridRemove(source.itemId)
-            is ItemSource.InFolder -> actions.folderRemove(source.folderId, key)
+            is ItemSource.InFolder -> fromFolders.getOrPut(source.folderId) { LinkedHashSet() } += key
             ItemSource.Drawer -> Unit
         }
     }
+    fromFolders.forEach { (folderId, keys) -> actions.folderRemoveApps(folderId, keys) }
 }
 
 /**

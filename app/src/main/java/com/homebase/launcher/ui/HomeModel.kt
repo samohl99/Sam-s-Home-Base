@@ -168,6 +168,11 @@ interface HomeActions {
     fun folderAdd(folderId: String, keys: List<String>) {}
     /** Takes an app out of a folder; a folder left with one app is dissolved (like One UI). */
     fun folderRemove(folderId: String, key: String) {}
+    /**
+     * Takes [keys] out of folder [folderId] at once (selection mode's Remove): a folder left with
+     * one app is dissolved, one left with none goes.
+     */
+    fun folderRemoveApps(folderId: String, keys: Set<String>) {}
     fun folderDelete(folderId: String) {}
 
     // ---- Apps screen ----
