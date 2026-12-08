@@ -4,12 +4,15 @@ import android.graphics.Bitmap
 import android.graphics.ColorSpace
 import android.os.Looper
 import androidx.compose.foundation.background
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.size
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.ImageBitmap
 import androidx.compose.ui.graphics.asAndroidBitmap
-import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.test.captureToImage
 import androidx.compose.ui.test.junit4.createComposeRule
@@ -28,6 +31,8 @@ import java.util.concurrent.atomic.AtomicReference
 import kotlin.concurrent.thread
 import kotlin.math.abs
 import kotlin.math.ceil
+import kotlin.math.cos
+import kotlin.math.sin
 import kotlinx.coroutines.runBlocking
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
@@ -286,42 +291,75 @@ class PlanetImagesTest {
         assertSame(second, cache.get(resources, planet))
     }
 
-    /** Where the planet image hides the apps behind it from taps: where it is drawn opaque. */
+    /**
+     * A ring draws its planet in two layers with its back apps between them: the whole image under
+     * them, and over them only the sphere, the image clipped to the circle of planetSphereRadius
+     * with an antialiased edge. The placeholder is all sphere.
+     */
     @Test
-    fun covers_mapsTheScreenToTheImageAsDrawn() {
-        // A 100 px image with a solid 20 px square at (10, 10), drawn 200 px wide around (500, 500):
-        // the square is on screen from 420 to 460.
-        val bitmap = Bitmap.createBitmap(100, 100, Bitmap.Config.ARGB_8888)
-        for (y in 10 until 30) for (x in 10 until 30) bitmap.setPixel(x, y, android.graphics.Color.RED)
-        for (x in 50 until 60) bitmap.setPixel(x, 50, android.graphics.Color.argb(100, 255, 255, 255)) // see-through
-        val image = bitmap.asImageBitmap()
-        val center = androidx.compose.ui.geometry.Offset(500f, 500f)
-        fun covers(x: Float, y: Float) = image.covers(androidx.compose.ui.geometry.Offset(x, y), center, sizePx = 200f)
+    fun theSphereLayer_isTheImageClippedToItsSphere() {
+        val config = HomePages.rings[1].config // the planet whose own rings reach far past its sphere
+        val missing = config.copy(planetDrawable = "planet_missing")
+        compose.setContent {
+            Column {
+                for (layer in PlanetLayer.entries) {
+                    Box(Modifier.size(160.dp).background(Color.Black).testTag("image $layer")) {
+                        Planet(config, Modifier.fillMaxSize(), layer = layer)
+                    }
+                }
+                Row {
+                    for (layer in PlanetLayer.entries) {
+                        Box(Modifier.size(80.dp).background(Color.Black).testTag("placeholder $layer")) {
+                            Planet(missing, Modifier.fillMaxSize(), layer = layer)
+                        }
+                    }
+                }
+            }
+        }
+        fun shot(tag: String) = compose.onNodeWithTag(tag).captureToImage().asAndroidBitmap()
+        val whole = shot("image Whole")
+        val sphere = shot("image Sphere")
+        compose.onNodeWithTag("image Sphere").saveAs("planet_2_sphere_layer")
+        assertSameImage("the backdrop is the whole image", whole, shot("image Backdrop"))
 
-        assertTrue(covers(440f, 440f))
-        assertTrue(covers(420.5f, 459.5f))
-        assertFalse(covers(419f, 440f))
-        assertFalse(covers(461f, 440f))
-        assertFalse(covers(500f, 500f)) // transparent
-        assertFalse(covers(510f, 501f)) // mostly see-through
-        assertFalse(covers(300f, 300f)) // off the image
-        assertFalse(covers(700f, 440f))
+        val c = whole.width / 2f
+        val r = config.planetSphereRadius * whole.width
+        fun Bitmap.at(radius: Float, degrees: Int): Int {
+            val a = Math.toRadians(degrees.toDouble())
+            return getPixel((c + radius * cos(a)).toInt(), (c + radius * sin(a)).toInt())
+        }
+        val around = 0 until 360 step 3
+        for (degrees in around) {
+            for (inside in listOf(0.5f * r, r - 3f)) assertSimilar(whole.at(inside, degrees), sphere.at(inside, degrees))
+            assertEquals("outside the sphere at $degrees", android.graphics.Color.BLACK, sphere.at(r + 3f, degrees))
+        }
+        // ...where the whole image has its rings.
+        assertTrue(around.count { whole.at(r + 3f, it) != android.graphics.Color.BLACK } > 20)
+
+        // On the edge, pixels are partly the image and partly what is under it (black here).
+        fun Int.brightness() = android.graphics.Color.red(this) + android.graphics.Color.green(this) + android.graphics.Color.blue(this)
+        val edge = (0 until 360).map { whole.at(r, it) to sphere.at(r, it) }.filter { it.first.brightness() >= 150 }
+        val partial = edge.count { (w, s) -> s.brightness().toFloat() / w.brightness() in 0.1f..0.9f }
+        assertTrue("$partial of ${edge.size} edge pixels antialiased", edge.size > 100 && partial > edge.size / 4)
+
+        // The placeholder is drawn whole by its sphere layer, and not at all by its backdrop.
+        assertSameImage("the placeholder's sphere layer is all of it", shot("placeholder Whole"), shot("placeholder Sphere"))
+        val backdrop = shot("placeholder Backdrop")
+        val pixels = IntArray(backdrop.width * backdrop.height)
+        backdrop.getPixels(pixels, 0, backdrop.width, 0, 0, backdrop.width, backdrop.height)
+        assertTrue(pixels.all { it == android.graphics.Color.BLACK })
     }
 
-    /** Page 2's planet hides what is behind its own rings, not only its sphere; the sky around it doesn't. */
-    @Test
-    fun covers_page2sOwnRings() {
-        val image = PlanetImageCache().get(resources, id("planet_2"))!!
-        val size = 1000f
-        val center = androidx.compose.ui.geometry.Offset(500f, 500f)
-        fun covers(x: Float, y: Float) = image.covers(androidx.compose.ui.geometry.Offset(x, y), center, size)
-        assertTrue("sphere", covers(500f, 500f))
-        // At 0.9 of the width, far right of the sphere (radius 0.2365): the rings' solid bands, and
-        // the open gap between two of them.
-        assertTrue("rings", covers(900f, 425f))
-        assertFalse("gap between the rings", covers(900f, 495f))
-        assertFalse("sky above the planet", covers(500f, 100f))
-        assertFalse("corner", covers(5f, 995f))
+    /** [actual] is [expected], give or take 1 in each channel (where an image is drawn on the screen can change its rounding). */
+    private fun assertSameImage(message: String, expected: Bitmap, actual: Bitmap) {
+        assertEquals(message, expected.width, actual.width)
+        assertEquals(message, expected.height, actual.height)
+        val channels = listOf<(Int) -> Int>(android.graphics.Color::alpha, android.graphics.Color::red, android.graphics.Color::green, android.graphics.Color::blue)
+        for (y in 0 until expected.height) for (x in 0 until expected.width) {
+            val e = expected.getPixel(x, y)
+            val a = actual.getPixel(x, y)
+            assertTrue("$message at ($x, $y): ${Integer.toHexString(e)} vs ${Integer.toHexString(a)}", channels.all { abs(it(e) - it(a)) <= 1 })
+        }
     }
 
     /** The average colour of the middle 41 x 41 pixels. */

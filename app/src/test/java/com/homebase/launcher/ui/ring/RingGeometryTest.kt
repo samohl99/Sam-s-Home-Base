@@ -66,24 +66,54 @@ class RingGeometryTest {
         assertFalse(RingGeometry.isBehindPlanet(left.depth))
         assertTrue(RingGeometry.isBehindPlanet(twelve.depth(4, position = 0f)))
         assertFalse(RingGeometry.isBehindPlanet(twelve.depth(2, position = 0f)))
-        // So a tap on the planet's art over a side app still opens it, like one on the far side's mirror.
-        assertEquals(3, twelve.hitTest(Offset(right.x, right.y), position = 0f, onPlanetArt = true))
-        assertEquals(9, twelve.hitTest(Offset(left.x, left.y), position = 0f, onPlanetArt = true))
+        // So a tap on a side app opens it even where it is over the sphere, as on the far side's
+        // mirror: a sphere wide enough to reach the sides (an image that is nearly all sphere).
+        val wide = RingGeometry.fit(1080f, 1400f, count = 12, config.copy(planetSphereRadius = 0.7f), iconMaxPx = 200f, labelPx = 50f)
+        for (side in listOf(3, 9)) {
+            val t = wide.transform(side, position = 0f)
+            val p = Offset(t.x, t.y)
+            assertTrue((p - wide.center).getDistance() < wide.planetHitRadiusPx)
+            assertEquals(side, wide.hitTest(p, position = 0f))
+        }
     }
 
     @Test
-    fun planetArt_hidesBackAppsFromTaps_outsideTheSphereToo() {
-        val twelve = RingGeometry.fit(1080f, 1400f, count = 12, config, iconMaxPx = 200f, labelPx = 50f)
-        // An app at the back right, well outside the sphere (where a planet's own rings might be).
-        val back = twelve.transform(4, position = 0f)
-        val p = Offset(back.x, back.y)
-        assertTrue(back.depth < 0f)
+    fun backApps_areHiddenFromTapsOnlyByTheSphere() {
+        // A sphere about as tall as the ring, as on the home pages: the app at the back straddles its edge.
+        val twelve = RingGeometry.fit(1080f, 1400f, count = 12, config.copy(planetSphereRadius = 0.33f), iconMaxPx = 200f, labelPx = 50f)
+        // An app at the back right, outside the sphere (where a planet's own rings or clouds may
+        // be): it is drawn over them, so it opens.
+        val right = twelve.transform(4, position = 0f)
+        val p = Offset(right.x, right.y)
+        assertTrue(RingGeometry.isBehindPlanet(right.depth))
         assertTrue((p - twelve.center).getDistance() > twelve.planetHitRadiusPx)
-        assertEquals(4, twelve.hitTest(p, position = 0f)) // open sky there: it shows, so it opens
-        assertEquals(-1, twelve.hitTest(p, position = 0f, onPlanetArt = true)) // the art hides it
-        // Apps in front of the planet are drawn over its art, and open wherever they are.
+        assertEquals(4, twelve.hitTest(p, position = 0f))
+        // The app at the very back, where it passes behind the sphere: not through it.
+        val back = twelve.transform(6, position = 0f)
+        val bounds = twelve.iconBounds(back)
+        val behind = Offset(back.x, bounds.bottom - 2f)
+        assertTrue((behind - twelve.center).getDistance() < twelve.planetHitRadiusPx)
+        assertEquals(-1, twelve.hitTest(behind, position = 0f))
+        // Its top, sticking out above the sphere, opens it.
+        val above = Offset(back.x, bounds.top + 2f)
+        assertTrue((above - twelve.center).getDistance() > twelve.planetHitRadiusPx)
+        assertEquals(6, twelve.hitTest(above, position = 0f))
+        // Apps in front of the planet are drawn over its sphere, and open wherever they are.
         val front = twelve.transform(0, position = 0f)
-        assertEquals(0, twelve.hitTest(Offset(front.x, front.y), position = 0f, onPlanetArt = true))
+        assertEquals(0, twelve.hitTest(Offset(front.x, front.y), position = 0f))
+    }
+
+    @Test
+    fun appsOnTheNearHalf_areOpaque_backAppsFade() {
+        for (i in listOf(8, 9, 0, 1, 2)) assertEquals(1f, geo.transform(i, position = 0f).alpha, 1e-6f)
+        val twelve = RingGeometry.fit(1080f, 1400f, count = 12, config, iconMaxPx = 200f, labelPx = 50f)
+        assertEquals(1f, twelve.transform(3, position = 0f).alpha, 1e-6f) // at the side
+        assertEquals(1f, twelve.transform(9, position = 0f).alpha, 1e-6f)
+        val behind = (4..8).map { twelve.transform(it, position = 0f) }
+        assertTrue(behind.all { it.alpha < 1f })
+        assertEquals(config.backAlpha, twelve.transform(6, position = 0f).alpha, 1e-6f)
+        // Fading towards the back.
+        assertTrue(behind[0].alpha > behind[1].alpha && behind[1].alpha > behind[2].alpha)
     }
 
     @Test

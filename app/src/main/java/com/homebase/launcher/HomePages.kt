@@ -63,8 +63,8 @@ object HomePages {
                 // Sphere about as tall as the ring (radius 0.26 of the width), so the back apps
                 // tuck behind it.
                 planetScale = 0.80f,
-                // Seen a little more from above than the default 42 degrees: the clouds and bumps
-                // sticking out past the sphere would otherwise hide all of the app at the back.
+                // Seen a little more from above than the default 42 degrees, so more of the app at
+                // the back shows above the sphere, over the clouds and bumps on its edge.
                 viewElevationDeg = 45f,
                 // The purple sphere's radius is 658 px of its 2000 px image, measured by fitting
                 // a circle to its edge.

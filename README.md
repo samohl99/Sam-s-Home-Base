@@ -66,18 +66,22 @@ A new image usually needs its page's `RingConfig` in `HomePages.kt` retuned:
 
 - `planetSphereRadius`: the sphere's radius as a fraction of the image width, without the
   clouds, rings or moons that stick out past it. It was measured by fitting a circle to the
-  sphere's edge: 658 px of 2000 on page 1 (0.329), 473 px on page 2 (0.2365). Taps on apps behind
-  the planet are blocked inside this circle (and wherever else the image is opaque).
+  sphere's edge: 658 px of 2000 on page 1 (0.329), 473 px on page 2 (0.2365). Apps behind the
+  planet pass behind this circle of the image, and taps on them are blocked inside it.
 - `planetScale`: the image's width as a fraction of the screen width. Choose it so the sphere is
   about as tall as the ring, `planetScale * planetSphereRadius` close to
   `ringRadius * sin(viewElevationDeg)` (`HomePagesTest` allows 10% either way), so the apps at the
   back pass behind the sphere.
-- `viewElevationDeg`, if what sticks out past the sphere hides the back apps completely (page 1
-  uses 45 instead of 42 for its clouds), and `centerYOffset` to move the ring and planet.
+- `viewElevationDeg` to bring the back apps further behind the sphere or out from it (page 1 uses
+  45 instead of 42), and `centerYOffset` to move the ring and planet.
 
-Apps behind the planet are drawn under the whole image, so anything solid in it hides them, not
-just the sphere. Page 2's planet has solid rings almost as wide as the app ring: the app at the
-back right is mostly hidden behind them while it is there, and the one beside it partly.
+The planet is drawn in two layers with the apps behind it in between: the whole image under
+them, then only its sphere (the image inside that circle) over them, and the apps in front over
+everything. So the app ring runs inside whatever the image has outside its sphere: an app behind
+the planet shows over page 2's own rings (wider than the app ring) and page 1's clouds and bumps,
+and disappears only behind the sphere. Something in the image that straddles the sphere's edge,
+such as a cloud on it, is cut along that circle when a back app passes behind it. Apps from the
+sides forwards are opaque; behind the planet they fade towards the back (`backAlpha`).
 
 Then run `PlanetArtScreenshotTest` and look at `app/build/screenshots/planetart_*.png`.
 
@@ -96,7 +100,7 @@ Everything about a ring is in `RingConfig`, set per page in
 | Setting | What it does |
 | --- | --- |
 | `planetScale` | Planet size (width of the whole image as a fraction of screen width) |
-| `planetSphereRadius` | The sphere's radius inside the image (taps behind the planet are blocked there, and on the rest of the image where it is opaque) |
+| `planetSphereRadius` | The sphere's radius inside the image: back apps pass behind this circle (and can't be tapped through it), over the rest of the image |
 | `ringRadius` | Ring width |
 | `viewElevationDeg` | Tilt: 90 = flat circle seen from above, lower = more edge-on |
 | `rollDeg` | Rotates the ring in the screen plane (0 on both pages; page 2's comment says what `-14f` would do) |
@@ -111,8 +115,9 @@ hidden apps and the badge style. The Apps screen's order is in its 3-dot menu (O
 
 - **Ring pages (1 and 2):** apps stay put until you drag. A horizontal drag that starts on the ring
   (or the planet) spins it, coasts with inertia, and snaps so one app is exactly at the front.
-  Front apps are larger; back apps are smaller and pass behind the planet, where a tap on the
-  planet doesn't reach them. Tap opens an app, long-press opens the app menu. Each page remembers its rotation, also after a reboot.
+  Front apps are larger; back apps are smaller and pass behind the planet's sphere, where a tap
+  on the planet doesn't reach them. Tap opens an app, long-press opens the app menu. Each page
+  remembers its rotation, also after a reboot.
 - **Page swipes:** a horizontal swipe that starts anywhere off the ring changes pages.
 - **Swipe up:** opens the Apps screen.
 - **Long-press an empty spot:** edit mode, with Fondos de pantalla y estilo, Temas, Widgets and
@@ -131,7 +136,7 @@ screen (384 x 832 dp) with fake apps and widgets. The screen tests save screensh
 | `RingGeometryTest`, `RingStateTest` | Ring maths: positions, sizes, hit testing, snapping, flings |
 | `HomePagesTest` | Each page's ring is about as tall as its planet, so the back apps pass behind it |
 | `PlanetImagesTest` | Planets decode once, off the main thread, before the first frame, no larger than they are drawn; missing ones show the placeholder |
-| `PlanetArtScreenshotTest` | Both ring pages at the smallest, designed and largest planet size, spun, and on a QHD+ screen: apps in front of the planet show, apps behind it are hidden |
+| `PlanetArtScreenshotTest` | Both ring pages at the smallest, designed and largest planet size, spun, and on a QHD+ screen: apps in front of the planet show, apps behind it show over its rings and clouds and are hidden by its sphere |
 | `HomeScreenTest` | The real home screen: pager, rings, dots, dock, edit mode, drawer, gesture rules |
 | `HomeModelTest` | Apps screen order, hidden apps, grid contents and the saved layout |
 | `DefaultRingAppsTest` | First-run ring apps: stock apps first, no repeats, no dock or work-profile apps |

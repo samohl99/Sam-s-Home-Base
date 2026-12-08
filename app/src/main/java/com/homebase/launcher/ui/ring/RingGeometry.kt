@@ -12,7 +12,10 @@ import kotlin.math.min
 import kotlin.math.pow
 import kotlin.math.sin
 
-/** Where one app is drawn for a given ring rotation. [depth] is 1 at the front, -1 at the very back. */
+/**
+ * Where one app is drawn for a given ring rotation. [depth] is 1 at the front, -1 at the very back.
+ * [alpha] is 1 on the near half of the ring and fades to RingConfig.backAlpha at the very back.
+ */
 data class RingItemTransform(
     val x: Float,
     val y: Float,
@@ -63,6 +66,8 @@ class RingGeometry(
         val ly = ry * cos(angle) // front of the ring is lower on screen
         val depth = cos(angle)
         val t = (depth + 1f) / 2f
+        // Opaque from the sides forwards, so the planet doesn't show through an app drawn over it.
+        val alpha = lerp(config.backAlpha, 1f, min(1f, depth + 1f))
         val focus = max(0f, depth).pow(config.frontFocus)
         val scale = lerp(config.backScale, config.nearScale, t) + (config.frontScale - config.nearScale) * focus
         return RingItemTransform(
@@ -70,7 +75,7 @@ class RingGeometry(
             y = center.y + lx * sinRoll + ly * cosRoll,
             depth = depth,
             scale = scale,
-            alpha = lerp(config.backAlpha, 1f, t),
+            alpha = alpha,
         )
     }
 
@@ -96,12 +101,12 @@ class RingGeometry(
     }
 
     /**
-     * Index of the app under [p], front-most first, or -1. Apps hidden behind the planet can't be
-     * hit: not through its sphere ([planetHitRadiusPx]), nor, when [onPlanetArt] says the planet
-     * image is opaque at [p], through anything else it draws there (its own rings, moons, clouds).
+     * Index of the app under [p], front-most first, or -1. Apps behind the planet can't be hit
+     * through its sphere ([planetHitRadiusPx]), which is drawn over them; they are drawn over the
+     * rest of the planet image (its own rings, moons, clouds), so they are hit there.
      */
-    fun hitTest(p: Offset, position: Float, onPlanetArt: Boolean = false): Int {
-        val hidden = onPlanetArt || (p - center).getDistance() <= planetHitRadiusPx
+    fun hitTest(p: Offset, position: Float): Int {
+        val hidden = (p - center).getDistance() <= planetHitRadiusPx
         var best = -1
         var bestDepth = Float.NEGATIVE_INFINITY
         for (i in 0 until count) {
@@ -144,9 +149,9 @@ class RingGeometry(
 
     companion object {
         /**
-         * Whether an app at [depth] is drawn behind the planet: on the far half of the ring. The
-         * two apps at the very sides (depth 0, give or take float rounding) are drawn in front,
-         * both of them alike.
+         * Whether an app at [depth] is drawn behind the planet's sphere: on the far half of the
+         * ring. The two apps at the very sides (depth 0, give or take float rounding) are drawn in
+         * front, both of them alike.
          */
         fun isBehindPlanet(depth: Float): Boolean = depth < -SIDE_DEPTH
 
