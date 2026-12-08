@@ -1,0 +1,10 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <plurals name="badge_count">
+        <item quantity="one">%d notificación</item>
+        <item quantity="many">%d notificaciones</item>
+        <item quantity="other">%d notificaciones</item>
+    </plurals>
+    <string name="badge_dot">Tiene notificaciones</string>
+    <string name="app_paused">En pausa</string>
+</resources>

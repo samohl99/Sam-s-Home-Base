@@ -276,7 +276,7 @@ class AppPopupTest {
 
     @Test
     @Config(qualifiers = "+night")
-    fun darkMode_menuIsDark() {
+    fun darkMode_menu_screenshot() {
         val h = HomeHarness(compose, ringWithRoom().withChromeLikeShortcuts()).apply { show() }
         h.longPress("A1")
         h.waitForText("New incognito tab")

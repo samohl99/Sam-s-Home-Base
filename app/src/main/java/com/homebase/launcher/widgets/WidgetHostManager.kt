@@ -19,6 +19,7 @@ import android.util.SizeF
 import android.widget.RemoteViews
 import android.widget.Toast
 import androidx.annotation.StringRes
+import androidx.annotation.VisibleForTesting
 import androidx.compose.ui.graphics.asImageBitmap
 import androidx.core.app.ActivityCompat
 import androidx.core.content.edit
@@ -45,7 +46,9 @@ import kotlinx.coroutines.withContext
  * Results come back through [onActivityResult] (MainActivity forwards them). Widgets that finish
  * adding are offered in [placements]; the widget page or slot places them through HomeActions.
  */
-class WidgetHostManager private constructor(context: Context) : WidgetHost {
+class WidgetHostManager @VisibleForTesting(otherwise = VisibleForTesting.PRIVATE) internal constructor(
+    context: Context,
+) : WidgetHost {
 
     private val appContext: Context = context.applicationContext
     private val appWidgetManager = AppWidgetManager.getInstance(appContext)

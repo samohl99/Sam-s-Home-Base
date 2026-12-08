@@ -8,6 +8,10 @@ import androidx.compose.foundation.pager.rememberPagerState
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.semantics.SemanticsProperties
+import androidx.compose.ui.test.SemanticsMatcher
+import androidx.compose.ui.test.assert
+import androidx.compose.ui.test.assertTextContains
 import androidx.compose.ui.test.click
 import androidx.compose.ui.test.junit4.createComposeRule
 import androidx.compose.ui.test.longClick
@@ -26,7 +30,6 @@ import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.launch
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
-import org.junit.Assert.assertNotEquals
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Rule
@@ -205,10 +208,15 @@ class HomeScreenTest {
     @Test
     fun appsOnRingsAndDockShowAfterBadges() {
         showHome()
-        // A1 has 3 notifications, D1 has 12 (see Fixtures.model); badges are drawn but don't change labels.
-        compose.onNodeWithContentDescription("A1").assertExists()
-        compose.onNodeWithContentDescription("D1").assertExists()
-        assertNotEquals(0, Fixtures.model().badgeFor(Fixtures.ringA[0]))
+        // A1 has 3 notifications, D1 has 12 (see Fixtures.model): the badge is drawn on the icon and
+        // announced after the name; the names stay as they are.
+        compose.onNodeWithContentDescription("A1")
+            .assertTextContains("3")
+            .assert(SemanticsMatcher.expectValue(SemanticsProperties.StateDescription, "3 notifications"))
+        compose.onNodeWithContentDescription("D1")
+            .assertTextContains("12")
+            .assert(SemanticsMatcher.expectValue(SemanticsProperties.StateDescription, "12 notifications"))
+        compose.onNodeWithContentDescription("A2").assert(SemanticsMatcher.keyNotDefined(SemanticsProperties.StateDescription))
     }
 
     private companion object {

@@ -14,6 +14,11 @@ data class AppEntry(
     val user: UserHandle,
     val label: String,
     val icon: ImageBitmap,
+    /**
+     * The app can't be opened right now: paused by Digital Wellbeing (app timer, Modes, "Pause
+     * app") or its work profile is paused. Drawn grey; tapping it shows the system's explanation.
+     */
+    val paused: Boolean = false,
 ) {
     val packageName: String get() = component.packageName
 

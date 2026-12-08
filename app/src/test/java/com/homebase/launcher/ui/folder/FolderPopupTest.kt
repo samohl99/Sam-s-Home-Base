@@ -183,7 +183,7 @@ class FolderPopupTest {
 
     @Test
     @Config(qualifiers = "+night")
-    fun darkMode_folder() {
+    fun darkMode_folder_screenshot() {
         val actions = FakeHomeActions()
         actions.layout = actions.layout.copy(folders = mapOf(folderId to Fixtures.folder.copy(color = 2)))
         open(actions, drawer = false)

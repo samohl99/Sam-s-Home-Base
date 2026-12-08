@@ -17,11 +17,15 @@ class BadgeRepository {
     private val _connected = MutableStateFlow(false)
     val connected: StateFlow<Boolean> = _connected.asStateFlow()
 
-    fun set(counts: Map<String, Int>) {
-        _counts.value = counts
+    /** Counts and connection change together, so counts never land after a disconnect cleared them. */
+    private val lock = Any()
+
+    /** Publishes new counts; ignored while disconnected (a count that was in flight when the listener went away). */
+    fun set(counts: Map<String, Int>) = synchronized(lock) {
+        if (_connected.value) _counts.value = counts
     }
 
-    fun setConnected(connected: Boolean) {
+    fun setConnected(connected: Boolean) = synchronized(lock) {
         _connected.value = connected
         if (!connected) _counts.value = emptyMap()
     }
