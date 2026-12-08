@@ -31,6 +31,7 @@ class LayoutStorePagesTest {
     @Test
     fun pagesAreSaved_andReadBack() {
         LayoutStore(context).update { twoPages }
+        StoreWriter.flush() // saved in the background
         val json = JSONObject(prefs.getString(LayoutStore.KEY, null)!!)
         assertEquals(2, json.getInt("version"))
         assertEquals(1, json.getJSONArray("grid").getJSONObject(2).getInt("page"))
@@ -61,6 +62,7 @@ class LayoutStorePagesTest {
     @Test
     fun aNegativePage_readsAsTheFirst() {
         LayoutStore(context).update { twoPages }
+        StoreWriter.flush() // saved in the background
         val json = JSONObject(prefs.getString(LayoutStore.KEY, null)!!)
         json.getJSONArray("grid").getJSONObject(2).put("page", -3)
         prefs.edit().putString(LayoutStore.KEY, json.toString()).commit()

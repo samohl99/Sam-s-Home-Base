@@ -57,7 +57,7 @@ class LauncherAppWidgetHostView(context: Context) : AppWidgetHostView(context) {
         return longPress.hasPerformedLongPress
     }
 
-    @SuppressLint("ClickableViewAccessibility") // the long press is also offered as an accessibility action (HostedWidget)
+    @SuppressLint("ClickableViewAccessibility") // screen readers long-press the widget's own node instead (HostedWidget)
     override fun onTouchEvent(ev: MotionEvent): Boolean {
         longPress.onTouchEvent(ev)
         // Keep receiving this touch so a release cancels the pending long press.

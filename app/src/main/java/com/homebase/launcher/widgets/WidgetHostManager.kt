@@ -64,12 +64,15 @@ class WidgetHostManager @VisibleForTesting(otherwise = VisibleForTesting.PRIVATE
     /** Views of placed widgets by id; recreated when the activity (their context) changes. */
     private val views = HashMap<Int, LauncherAppWidgetHostView>()
 
-    /** Ids allocated since the process started: never orphans. */
+    /**
+     * Ids this process allocated or handed to the home screen (a pending add restored after the
+     * process died, a placement): never orphans, even before the home screen's model has them.
+     */
     private val sessionIds = HashSet<Int>()
 
     private val previewCache = LruCache<String, WidgetPreview>(48)
 
-    private var pending: PendingAdd? = loadPending()
+    private var pending: PendingAdd? = loadPending()?.also { sessionIds += it.appWidgetId }
     private var listening = false
     private var unusedChecked = false
 
@@ -360,6 +363,9 @@ class WidgetHostManager @VisibleForTesting(otherwise = VisibleForTesting.PRIVATE
     }
 
     private fun complete(add: PendingAdd) {
+        // Placing it saves it in the layout before the home screen's model has it, so the check for
+        // unused ids may still run with the older model (after the process died behind the setup screen).
+        sessionIds += add.appWidgetId
         setPending(null)
         _placements.update { it + WidgetPlacement(add.appWidgetId, add.target, add.spanX, add.spanY) }
     }

@@ -1,0 +1,5 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <!-- What TalkBack calls a placed widget whose app gives it no name. -->
+    <string name="widgets_a11y_unnamed">Widget</string>
+</resources>
