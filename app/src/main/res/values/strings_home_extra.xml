@@ -1,0 +1,15 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Home screen settings added later (One UI wording), the Apps button and notes in About. -->
+<resources>
+    <!-- Home screen settings -->
+    <string name="settings_add_new_apps">Add new apps to Home screen</string>
+    <string name="settings_show_apps_button">Show Apps screen button on Home screen</string>
+    <!-- Under the notification access card, for an APK installed outside an app store. -->
+    <string name="settings_access_restricted_hint">If Android says this setting is restricted, open Home Base\'s App info, tap More options and then Allow restricted settings.</string>
+
+    <!-- The Apps button in the dock (TalkBack) -->
+    <string name="home_apps_button">Apps</string>
+
+    <!-- About Home screen: One UI settings Home Base doesn't have, and why -->
+    <string name="settings_about_not_included">Not included: Folder grid (folders open in a 4 x 4 grid), Rotate to landscape mode (from One UI 7 it\'s set in the Auto rotate panel; the Home screen stays in portrait) and Home screen layout (the planet rings need a separate Apps screen).</string>
+</resources>

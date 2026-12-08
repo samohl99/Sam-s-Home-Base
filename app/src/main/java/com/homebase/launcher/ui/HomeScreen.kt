@@ -70,6 +70,7 @@ import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.LiveRegionMode
+import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.liveRegion
 import androidx.compose.ui.semantics.semantics
@@ -86,6 +87,8 @@ import com.homebase.launcher.RingPageUi
 import com.homebase.launcher.ScreenLockService
 import com.homebase.launcher.data.AppEntry
 import com.homebase.launcher.data.BadgeStyle
+import com.homebase.launcher.settings.OneUiDialog
+import com.homebase.launcher.settings.OneUiTheme
 import com.homebase.launcher.ui.components.HomeDimens
 import com.homebase.launcher.ui.dnd.DragBarHeight
 import com.homebase.launcher.ui.dnd.DragController
@@ -160,8 +163,20 @@ internal fun dragRoomScale(pagesHeight: Float, clearance: Float, editProgress: F
 /** Holding a dragged item this close to a page's left or right edge turns the page. */
 private val DragEdgeZone = 24.dp
 
+/**
+ * The home screen. [wallpaperDarkIcons] is read as state: the wallpaper wants dark system bar
+ * icons (see [SystemBars]). While [askBadgeAccess], a dialog asks for notification access, which
+ * badges need ([BadgeAccessPrompt]).
+ */
 @Composable
-fun HomeScreen(viewModel: HomeViewModel, homePresses: Flow<Unit>) {
+fun HomeScreen(
+    viewModel: HomeViewModel,
+    homePresses: Flow<Unit>,
+    wallpaperDarkIcons: () -> Boolean = { false },
+    askBadgeAccess: Boolean = false,
+    onAllowBadgeAccess: () -> Unit = {},
+    onDismissBadgeAccess: () -> Unit = {},
+) {
     val context = LocalContext.current
     val view = LocalView.current
     val model by viewModel.model.collectAsStateWithLifecycle()
@@ -190,7 +205,33 @@ fun HomeScreen(viewModel: HomeViewModel, homePresses: Flow<Unit>) {
 
     BackHandler(enabled = ui.hasOverlay || ui.drawer.isOpen || ui.editMode || ui.dnd.isActive) { ui.closeTop(scope) }
 
-    HomeScreenContent(model = model, ui = ui, pagerState = pagerState, actions = actions)
+    val currentAsk by rememberUpdatedState(askBadgeAccess)
+    SystemBars(ui, wallpaperDarkIcons, dimmed = { currentAsk })
+
+    Box(Modifier.fillMaxSize()) {
+        HomeScreenContent(model = model, ui = ui, pagerState = pagerState, actions = actions)
+        if (askBadgeAccess) BadgeAccessPrompt(onAllow = onAllowBadgeAccess, onDismiss = onDismissBadgeAccess)
+    }
+}
+
+/**
+ * Asks for notification access, which app icon badges need (they're on by default, but only the
+ * user can allow it): One UI's dialog, with the settings screen's wording. "Go to Settings"
+ * ([onAllow]) opens Home Base's page in Settings; "Cancel" ([onDismiss]), back or a tap outside
+ * just closes it.
+ */
+@Composable
+internal fun BadgeAccessPrompt(onAllow: () -> Unit, onDismiss: () -> Unit) {
+    OneUiTheme {
+        OneUiDialog(
+            title = stringResource(R.string.settings_access_title),
+            message = stringResource(R.string.settings_access_message),
+            dismissText = stringResource(R.string.settings_cancel),
+            confirmText = stringResource(R.string.settings_access_go),
+            onDismiss = onDismiss,
+            onConfirm = onAllow,
+        )
+    }
 }
 
 /**
@@ -291,6 +332,11 @@ internal fun HomeScreenContent(
         }
     }
 
+    // Under the Apps screen, an open folder or a sheet, the home pages are out of TalkBack's reach:
+    // what's on top is modal, as in One UI. Not under a long-press menu: the finger that opened it
+    // can still drag the item onto what's behind.
+    val covered by remember(ui) { derivedStateOf { ui.folder != null || ui.sheet != null || ui.drawer.isOpen } }
+
     CompositionLocalProvider(LocalTouchClaims provides claims) {
         Box(
             modifier
@@ -309,6 +355,7 @@ internal fun HomeScreenContent(
                 widgetPage = gridPage,
                 modifier = Modifier
                     .fillMaxSize()
+                    .then(if (covered) Modifier.clearAndSetSemantics { } else Modifier)
                     .graphicsLayer {
                         // The home pages sink back and fade as the Apps screen comes up, gone by
                         // 60 % so they don't show through its apps (One UI).
@@ -371,6 +418,8 @@ internal fun HomeContent(
     val showDock by remember { derivedStateOf { edit < 1f } }
     val showBar by remember { derivedStateOf { edit > 0f } }
     val homeIdle by remember(ui) { derivedStateOf { ui.isHomeIdle } }
+    val scope = rememberCoroutineScope()
+    val openApps: () -> Unit = remember(ui, scope) { { if (ui.isHomeIdle) ui.drawer.open(scope) } }
 
     fun open(app: AppEntry, bounds: Rect) {
         if (ui.editMode) ui.editMode = false else actions.launch(app, bounds)
@@ -466,6 +515,8 @@ internal fun HomeContent(
                         onEmptySlotClick = { slot -> ui.sheet = SheetRequest.PickApp(PickPurpose.DockSlot(slot)) },
                         modifier = Modifier.fillMaxSize().graphicsLayer { alpha = 1f - edit },
                         dnd = ui.dnd,
+                        // "Show Apps screen button on Home screen": opens the Apps screen.
+                        onAppsButton = if (model.settings.showAppsButton) openApps else null,
                     )
                 }
                 if (showBar) {

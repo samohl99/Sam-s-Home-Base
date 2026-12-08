@@ -1,9 +1,11 @@
 package com.homebase.launcher.ui.home
 
+import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxHeight
+import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.shape.RoundedCornerShape
@@ -35,6 +37,7 @@ import com.homebase.launcher.data.BadgeStyle
 import com.homebase.launcher.ui.ItemSource
 import com.homebase.launcher.ui.components.AppIcon
 import com.homebase.launcher.ui.components.HomeDimens
+import com.homebase.launcher.ui.components.LauncherItem
 import com.homebase.launcher.ui.dnd.DragController
 import com.homebase.launcher.ui.dnd.DragItem
 import com.homebase.launcher.ui.dnd.DragSession
@@ -54,6 +57,9 @@ import com.homebase.launcher.ui.dnd.rememberDropTarget
  *
  * Without dragging, an empty slot is filled through TalkBack: while one is empty, the dock's apps
  * offer "Add app to dock", which calls [onEmptySlotClick] with the first empty slot.
+ *
+ * With [onAppsButton] (One UI's "Show Apps screen button on Home screen") the Apps button comes
+ * after the apps, spaced like them; tapping it calls [onAppsButton].
  */
 @Composable
 fun Dock(
@@ -65,6 +71,7 @@ fun Dock(
     onEmptySlotClick: (slot: Int) -> Unit,
     modifier: Modifier = Modifier,
     dnd: DragController? = null,
+    onAppsButton: (() -> Unit)? = null,
 ) {
     val target = rememberDropTarget(dnd) { DockDropTarget(apps.size) }
     val iconPx = with(LocalDensity.current) { HomeDimens.IconSize.toPx() }
@@ -121,6 +128,39 @@ fun Dock(
                         onClick { onEmptySlotClick(0); true }
                     },
             )
+        }
+        if (onAppsButton != null) {
+            Box(Modifier.weight(1f).fillMaxHeight(), contentAlignment = Alignment.Center) {
+                AppsButton(onAppsButton)
+            }
+        }
+    }
+}
+
+/**
+ * One UI's Apps button: a frosted icon-sized tile with a 3 x 3 grid of dots, no label (like the
+ * dock's apps). TalkBack reads it as "Apps".
+ */
+@Composable
+private fun AppsButton(onClick: () -> Unit) {
+    LauncherItem(
+        label = stringResource(R.string.home_apps_button),
+        onClick = { onClick() },
+        onLongClick = null,
+        showLabel = false,
+    ) {
+        Canvas(
+            Modifier
+                .fillMaxSize()
+                .background(Color.White.copy(alpha = 0.3f), RoundedCornerShape(30)),
+        ) {
+            val dot = size.minDimension * 0.065f
+            val step = size.minDimension * 0.2f
+            for (row in -1..1) {
+                for (column in -1..1) {
+                    drawCircle(Color.White, radius = dot, center = center + Offset(column * step, row * step))
+                }
+            }
         }
     }
 }

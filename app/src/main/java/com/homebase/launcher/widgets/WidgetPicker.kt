@@ -81,6 +81,8 @@ import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.heading
+import androidx.compose.ui.semantics.onClick
+import androidx.compose.ui.semantics.paneTitle
 import androidx.compose.ui.semantics.selected
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.TextStyle
@@ -181,14 +183,21 @@ fun WidgetPicker(request: SheetRequest.Widgets, model: HomeModel, ui: HomeUiStat
         close()
     }
 
+    val closeLabel = stringResource(R.string.widgets_close)
+    val title = stringResource(R.string.widgets_title)
     Box(Modifier.fillMaxSize()) {
-        // Dimmed home screen; tap to close.
+        // Dimmed home screen; tap to close. For TalkBack it covers the home screen (nothing behind
+        // the sheet can be reached) and closes the sheet.
         Box(
             Modifier
                 .fillMaxSize()
                 .graphicsLayer { alpha = progress.value }
                 .background(palette.scrim)
-                .pointerInput(Unit) { detectTapGestures { close() } },
+                .pointerInput(Unit) { detectTapGestures { close() } }
+                .semantics {
+                    contentDescription = closeLabel
+                    onClick { close(); true }
+                },
         )
         BoxWithConstraints(
             Modifier
@@ -203,6 +212,7 @@ fun WidgetPicker(request: SheetRequest.Widgets, model: HomeModel, ui: HomeUiStat
                     .graphicsLayer { translationY = (1f - progress.value) * sheetHeight + dragY }
                     .clip(RoundedCornerShape(topStart = SheetCorner, topEnd = SheetCorner))
                     .background(palette.sheet)
+                    .semantics { paneTitle = title }
                     // Touches on the sheet stay on the sheet (not the scrim behind it).
                     .pointerInput(Unit) { awaitPointerEventScope { while (true) awaitPointerEvent(PointerEventPass.Final) } }
                     .imePadding(),

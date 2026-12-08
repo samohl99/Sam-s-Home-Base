@@ -6,6 +6,7 @@ import com.homebase.launcher.data.AppRepository
 import com.homebase.launcher.data.BadgeRepository
 import com.homebase.launcher.data.LayoutStore
 import com.homebase.launcher.data.MoveJournal
+import com.homebase.launcher.data.NewAppsToHome
 import com.homebase.launcher.data.RingStore
 import com.homebase.launcher.data.SettingsStore
 import kotlinx.coroutines.CoroutineScope
@@ -30,6 +31,9 @@ class LauncherGraph private constructor(context: Context) {
     val layout: LayoutStore by lazy { LayoutStore(this.context) }
     val settings: SettingsStore by lazy { SettingsStore(this.context) }
     val badges: BadgeRepository by lazy { BadgeRepository() }
+
+    /** "Add new apps to Home screen"; started by the home screen (see MainActivity). */
+    val newApps: NewAppsToHome by lazy { NewAppsToHome(this.context, apps.apps, layout, rings, settings) }
 
     companion object {
         // Holds only the application context, which lives as long as the process anyway.

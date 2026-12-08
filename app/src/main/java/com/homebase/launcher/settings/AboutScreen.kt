@@ -25,7 +25,10 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.homebase.launcher.R
 
-/** One UI's "About" page: the app's icon, name and version in the middle of the screen. */
+/**
+ * One UI's "About" page: the app's icon, name and version in the middle of the screen, then which
+ * One UI Home settings Home Base leaves out and why.
+ */
 @Composable
 fun AboutScreen(versionName: String, onBack: () -> Unit) {
     val colors = LocalOneUiColors.current
@@ -49,6 +52,14 @@ fun AboutScreen(versionName: String, onBack: () -> Unit) {
                 }
                 Text(
                     stringResource(R.string.settings_about_summary),
+                    style = OneUiType.rowSummary,
+                    color = colors.secondaryText,
+                    textAlign = TextAlign.Center,
+                )
+                Spacer(Modifier.height(16.dp))
+                // One UI Home settings left out on purpose, so their absence isn't a surprise.
+                Text(
+                    stringResource(R.string.settings_about_not_included),
                     style = OneUiType.rowSummary,
                     color = colors.secondaryText,
                     textAlign = TextAlign.Center,

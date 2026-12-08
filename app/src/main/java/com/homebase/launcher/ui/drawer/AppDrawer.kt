@@ -65,6 +65,7 @@ import androidx.compose.ui.platform.LocalFocusManager
 import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.platform.LocalSoftwareKeyboardController
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.paneTitle
 import androidx.compose.ui.semantics.semantics
@@ -248,6 +249,11 @@ internal fun AppsScreen(
 
     val currentState by rememberUpdatedState(state)
     val title = stringResource(R.string.drawer_apps_screen)
+    // An open folder or a sheet on top is modal: TalkBack can't reach the Apps screen behind it (One
+    // UI). A long-press menu isn't: the finger that opened it can still drag the app out. Behind
+    // the Apps screen's own More options menu, only the menu (and what closes it) can be reached.
+    val covered = ui.folder != null || ui.sheet != null
+    val behindMenu = if (state.menu != null) Modifier.clearAndSetSemantics { } else Modifier
     Box(
         modifier
             .fillMaxSize()
@@ -256,7 +262,7 @@ internal fun AppsScreen(
                 val alpha = (dim + DrawerDimens.SearchDim * searchFade.value) * ui.drawer.progress
                 drawRect(Color.Black.copy(alpha = alpha.coerceIn(0f, 1f)))
             }
-            .semantics { paneTitle = title }
+            .then(if (covered) Modifier.clearAndSetSemantics { } else Modifier.semantics { paneTitle = title })
             .drawerCloseGesture(
                 enabled = {
                     val s = currentState
@@ -276,6 +282,7 @@ internal fun AppsScreen(
         Column(
             Modifier
                 .fillMaxSize()
+                .then(behindMenu)
                 .windowInsetsPadding(insets)
                 .then(opening),
         ) {
@@ -369,6 +376,7 @@ internal fun AppsScreen(
                 onSearchStore = actions::drawerSearchStore,
                 modifier = Modifier
                     .fillMaxSize()
+                    .then(behindMenu)
                     .windowInsetsPadding(insets.union(WindowInsets.ime))
                     .padding(top = 8.dp, bottom = DrawerDimens.BarHeight + DrawerDimens.BarBottom + 8.dp)
                     .graphicsLayer { alpha = searchFade.value },
@@ -400,6 +408,7 @@ internal fun AppsScreen(
             },
             modifier = Modifier
                 .align(Alignment.BottomCenter)
+                .then(behindMenu)
                 .windowInsetsPadding(insets.only(WindowInsetsSides.Horizontal + WindowInsetsSides.Bottom).union(WindowInsets.ime))
                 .padding(start = DrawerDimens.BarSide, end = DrawerDimens.BarSide, bottom = DrawerDimens.BarBottom)
                 .then(opening),

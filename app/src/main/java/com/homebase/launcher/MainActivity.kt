@@ -2,12 +2,14 @@ package com.homebase.launcher
 
 import android.app.WallpaperColors
 import android.app.WallpaperManager
+import android.content.ActivityNotFoundException
 import android.content.Intent
 import android.content.res.Configuration
 import android.graphics.Color
 import android.os.Bundle
 import android.os.Handler
 import android.os.Looper
+import android.util.Log
 import androidx.activity.ComponentActivity
 import androidx.activity.SystemBarStyle
 import androidx.activity.addCallback
@@ -17,24 +19,37 @@ import androidx.compose.foundation.isSystemInDarkTheme
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.dynamicDarkColorScheme
 import androidx.compose.material3.dynamicLightColorScheme
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.platform.LocalContext
 import androidx.core.view.WindowCompat
+import androidx.lifecycle.lifecycleScope
 import androidx.lifecycle.viewmodel.compose.viewModel
 import com.homebase.launcher.badges.BadgeAccess
+import com.homebase.launcher.data.HomeSettings
 import com.homebase.launcher.ui.HomeScreen
 import com.homebase.launcher.widgets.WidgetHostManager
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.MutableSharedFlow
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 
 class MainActivity : ComponentActivity() {
 
     private val homePresses = MutableSharedFlow<Unit>(extraBufferCapacity = 1)
+    private val graph by lazy { LauncherGraph.get(this) }
     private val widgetHost by lazy { WidgetHostManager.getInstance(this) }
     private val wallpaperManager by lazy { WallpaperManager.getInstance(this) }
     private val wallpaperColorsListener = WallpaperManager.OnColorsChangedListener { colors, which ->
-        if (which and WallpaperManager.FLAG_SYSTEM != 0) applySystemBarIcons(colors)
+        if (which and WallpaperManager.FLAG_SYSTEM != 0) wallpaperDarkIcons = darkIconsFor(colors)
     }
+
+    /** The wallpaper asks for dark system bar icons (it's light); the home screen applies them (see SystemBars). */
+    private var wallpaperDarkIcons by mutableStateOf(false)
+
+    /** Badges are on but notification access isn't allowed: the home screen asks, once (see [shouldAskBadgeAccess]). */
+    private var askBadgeAccess by mutableStateOf(false)
 
     /** Light or dark (Configuration.UI_MODE_NIGHT_*) as this activity was created. */
     private var nightMode = Configuration.UI_MODE_NIGHT_UNDEFINED
@@ -46,18 +61,33 @@ class MainActivity : ComponentActivity() {
             statusBarStyle = SystemBarStyle.dark(Color.TRANSPARENT),
             navigationBarStyle = SystemBarStyle.dark(Color.TRANSPARENT),
         )
-        applySystemBarIcons(wallpaperManager.getWallpaperColors(WallpaperManager.FLAG_SYSTEM))
+        wallpaperDarkIcons = darkIconsFor(wallpaperManager.getWallpaperColors(WallpaperManager.FLAG_SYSTEM))
+        // Right from the first frame; from then on the home screen keeps them right (SystemBars).
+        WindowCompat.getInsetsController(window, window.decorView).apply {
+            isAppearanceLightStatusBars = wallpaperDarkIcons
+            isAppearanceLightNavigationBars = wallpaperDarkIcons
+        }
         wallpaperManager.addOnColorsChangedListener(wallpaperColorsListener, Handler(Looper.getMainLooper()))
 
         // Back does nothing on the home screen.
         onBackPressedDispatcher.addCallback(this) { }
+
+        // Newly installed apps go on the Home screen too ("Add new apps to Home screen"); once per process.
+        graph.newApps.start(graph.scope)
 
         HomePages.preloadPlanets(this)
         setContent {
             val context = LocalContext.current
             val colors = if (isSystemInDarkTheme()) dynamicDarkColorScheme(context) else dynamicLightColorScheme(context)
             MaterialTheme(colorScheme = colors) {
-                HomeScreen(viewModel = viewModel(), homePresses = homePresses)
+                HomeScreen(
+                    viewModel = viewModel(),
+                    homePresses = homePresses,
+                    wallpaperDarkIcons = { wallpaperDarkIcons },
+                    askBadgeAccess = askBadgeAccess,
+                    onAllowBadgeAccess = ::allowBadgeAccess,
+                    onDismissBadgeAccess = ::dismissBadgeAccess,
+                )
             }
         }
     }
@@ -99,7 +129,13 @@ class MainActivity : ComponentActivity() {
         // Android sometimes unbinds notification listeners (after an update, for example); ask for
         // the badge listener back whenever the home screen shows.
         val app = applicationContext
-        LauncherGraph.get(app).scope.launch(Dispatchers.IO) { BadgeAccess.rebindIfNeeded(app) }
+        graph.scope.launch(Dispatchers.IO) { BadgeAccess.rebindIfNeeded(app) }
+        // Badges are on by default but need notification access, which only the user can allow:
+        // the home screen asks, once. Checked again each time (allowed in Settings meanwhile?).
+        lifecycleScope.launch {
+            val granted = withContext(Dispatchers.IO) { BadgeAccess.isGranted(app) }
+            askBadgeAccess = shouldAskBadgeAccess(graph.settings.state.value, granted, graph.settings.badgeAccessAsked)
+        }
     }
 
     override fun onStop() {
@@ -126,12 +162,42 @@ class MainActivity : ComponentActivity() {
         super.onDestroy()
     }
 
-    /** Dark status-bar icons on light wallpapers, light icons otherwise. */
-    private fun applySystemBarIcons(colors: WallpaperColors?) {
-        val darkIcons = colors != null && colors.colorHints and WallpaperColors.HINT_SUPPORTS_DARK_TEXT != 0
-        WindowCompat.getInsetsController(window, window.decorView).apply {
-            isAppearanceLightStatusBars = darkIcons
-            isAppearanceLightNavigationBars = darkIcons
-        }
+    /** "Go to Settings" in the notification access prompt: Home Base's own page there, else the list. */
+    private fun allowBadgeAccess() {
+        graph.settings.badgeAccessAsked = true
+        askBadgeAccess = false
+        if (!start(BadgeAccess.detailSettingsIntent(this))) start(BadgeAccess.listSettingsIntent())
+    }
+
+    /** "Cancel": not asked again here; settings show a card for it while badges are on without access. */
+    private fun dismissBadgeAccess() {
+        graph.settings.badgeAccessAsked = true
+        askBadgeAccess = false
+    }
+
+    private fun start(intent: Intent): Boolean = try {
+        startActivity(intent)
+        true
+    } catch (e: ActivityNotFoundException) {
+        Log.w(TAG, "Nothing handles $intent", e)
+        false
+    } catch (e: SecurityException) {
+        Log.w(TAG, "Not allowed to start $intent", e)
+        false
+    }
+
+    internal companion object {
+        private const val TAG = "MainActivity"
+
+        /** Dark system bar icons on light wallpapers, light icons otherwise. */
+        fun darkIconsFor(colors: WallpaperColors?): Boolean =
+            colors != null && colors.colorHints and WallpaperColors.HINT_SUPPORTS_DARK_TEXT != 0
+
+        /**
+         * Whether the home screen asks for notification access: badges are on, access isn't
+         * [granted], and it hasn't [asked] before.
+         */
+        fun shouldAskBadgeAccess(settings: HomeSettings, granted: Boolean, asked: Boolean): Boolean =
+            settings.badgesOn && !granted && !asked
     }
 }
