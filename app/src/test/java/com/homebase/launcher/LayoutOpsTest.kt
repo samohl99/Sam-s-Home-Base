@@ -117,23 +117,30 @@ class LayoutOpsTest {
         assertEquals(google, l.folders.getValue(google.id))
     }
 
+    // Since grid pages can be added (F10), a full widget page no longer refuses a folder: it goes
+    // on a new page. (This used to assert that nothing was made.)
     @Test
-    fun widgetPageFull_makesNothing() {
+    fun widgetPageFull_putsTheFolderOnANewPage() {
         val full = layout.copy(
             gridItems = layout.gridItems + GridItem("item:a3", "a3", 3, 2) + GridItem("item:w2", Refs.widget(8), 0, 3, 4, 3),
         )
-        assertNull(create(full, listOf("a0", "a1"), ItemSource.Ring(0)))
-        assertNull(LayoutOps.folderCreate(full, "New", listOf("a0", "a1"), inDrawer = false, ctx()))
+        val made = create(full, listOf("a0", "a1"), ItemSource.Ring(0))!!
+        assertEquals(GridItem(ITEM, NEW, 0, 0, page = 1), made.layout.gridItems.single { it.ref == NEW })
+        val made2 = LayoutOps.folderCreate(full, "New", listOf("a0", "a1"), inDrawer = false, ctx(), { NEW }, { ITEM })!!
+        assertEquals(1, made2.layout.gridItems.single { it.ref == NEW }.page)
         // A picked app already on the full page gives the folder its cell.
         val created = create(full, listOf("a0", "a3"), ItemSource.Ring(0))!!
         assertEquals(CreatedFolder(NEW, "item:a3"), created.folder)
     }
 
+    // F08: every saved item takes its cells, also a hidden app's (this used to let a5 take a9's
+    // cell while a9 was hidden, so both drew there once it came back).
     @Test
-    fun hiddenAppsOnTheWidgetPage_dontTakeUpRoom() {
+    fun hiddenAppsOnTheWidgetPage_keepTheirCells() {
         val l = LayoutOps.placeInFirstFreeCell(layout, "a5", 1, 1, ctx(apps - "a9"), { ITEM })!!
-        assertEquals(GridItem(ITEM, "a5", 0, 2), l.item)
-        assertNull(LayoutOps.placeInFirstFreeCell(layout, Refs.widget(9), 4, 5, ctx(), { ITEM }))
+        assertEquals(GridItem(ITEM, "a5", 3, 2), l.item)
+        // A 4 x 5 widget doesn't fit page 3 (rows 0-2 are taken): it goes on a new page.
+        assertEquals(GridItem(ITEM, Refs.widget(9), 0, 0, 4, 5, page = 1), LayoutOps.placeInFirstFreeCell(layout, Refs.widget(9), 4, 5, ctx(), { ITEM })!!.item)
         assertEquals(GridItem(ITEM, Refs.widget(9), 0, 3, 4, 3), LayoutOps.placeInFirstFreeCell(layout, Refs.widget(9), 4, 3, ctx(), { ITEM })!!.item)
     }
 

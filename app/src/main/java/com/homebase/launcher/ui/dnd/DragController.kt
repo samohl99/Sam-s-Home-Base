@@ -64,6 +64,11 @@ class DragController internal constructor(private val ui: HomeUiState) {
     internal var edgeZonePx = 70f
     /** The home pages' area in the window (pages turn only from there). */
     internal var pagesBounds: () -> Rect? = { null }
+    /**
+     * Where a rect on the home pages (window px, measured as they were laid out) is once they have
+     * shrunk to make room for the bars ([makesRoom]).
+     */
+    internal var onShrunkPages: (Rect) -> Rect = { it }
     /** The home screen's root, for turning window px into its own. */
     internal var rootCoordinates: LayoutCoordinates? = null
 
@@ -120,6 +125,15 @@ class DragController internal constructor(private val ui: HomeUiState) {
     val isActive: Boolean get() = session != null
 
     val isDragging: Boolean get() = session != null && !isSettling
+
+    /** Remove (and Uninstall) show at the top: something on the home screen is lifted, not dropped yet. */
+    val showsBars: Boolean get() = session?.isCopy == false && !isSettling
+
+    /**
+     * The home pages shrink to keep clear of the bars ([showsBars]): from the lift until the
+     * dropped item has landed, as where it lands is worked out on the shrunk pages.
+     */
+    val makesRoom: Boolean get() = session?.isCopy == false
 
     // ---- Not snapshot state: only touched by event handlers ----
     private var armed: Armed? = null
@@ -323,6 +337,11 @@ class DragController internal constructor(private val ui: HomeUiState) {
         hoverTarget = by
     }
 
+    /** The drop targets moved under the finger (the home pages shrank or grew): what's under it now. */
+    internal fun targetsMoved() {
+        if (isDragging) updateHover(pointer)
+    }
+
     private fun updateEdge(p: Offset) {
         val pages = pagesBounds()
         val direction = when {
@@ -394,7 +413,9 @@ class DragController internal constructor(private val ui: HomeUiState) {
         val pager = pager
         if (page != null && pager != null && pager.currentPage != page) scope?.launch { pager.animateScrollToPage(page) }
         haptics?.performHapticFeedback(HapticFeedbackType.Reject)
-        settleTo(s.returnTo.takeUnless { it.isEmpty } ?: s.origin)
+        val back = s.returnTo.takeUnless { it.isEmpty } ?: s.origin
+        // From the home pages: to where the item is on them now, shrunk (they grow back once it's there).
+        settleTo(if (page != null) onShrunkPages(back) else back)
     }
 
     /** Animates the shadow into [to], or shrinks and fades it out when null, then ends the drag. */

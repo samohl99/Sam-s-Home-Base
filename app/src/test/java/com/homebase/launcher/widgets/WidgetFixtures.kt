@@ -269,10 +269,13 @@ class FakeWidgetHost(
 class WidgetRecordingActions : RecordingActions() {
     val added = mutableListOf<String>()
     var gridAddResult = true
+    /** The grid page each gridAdd asked for (null: the first with room). */
+    val gridAddPages = mutableListOf<Int?>()
 
-    override fun gridAdd(ref: String, spanX: Int, spanY: Int): Boolean {
+    override fun gridAdd(ref: String, spanX: Int, spanY: Int, page: Int?): Int? {
         calls += "gridAdd:$ref:${spanX}x$spanY"
-        return gridAddResult
+        gridAddPages += page
+        return if (gridAddResult) page ?: 0 else null
     }
     override fun gridMove(itemId: String, x: Int, y: Int): Boolean {
         calls += "gridMove:$itemId:$x,$y"

@@ -52,6 +52,7 @@ import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Rect
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.graphics.TransformOrigin
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.input.pointer.PointerEventPass
 import androidx.compose.ui.input.pointer.pointerInput
@@ -209,6 +210,9 @@ internal fun AppsScreen(
 
     // Pages fade out and results in when searching; read in draw lambdas, or via derived states.
     val searchFade = animateFloatAsState(if (state.searching) 1f else 0f, tween(220), label = "search")
+    // While an app is held with "Add to Home" showing at the top, the pages shrink a little towards
+    // the bottom so that bar covers none of their icons.
+    val makeRoom = animateFloatAsState(if (ui.dnd.drawerApp != null) 1f else 0f, tween(200), label = "addToHomeRoom")
     val pagesShown by remember { derivedStateOf { searchFade.value < 1f } }
     val resultsShown by remember { derivedStateOf { searchFade.value > 0f } }
     val dim = if (blur) DrawerDimens.DimWithBlur else DrawerDimens.DimWithoutBlur
@@ -280,7 +284,13 @@ internal fun AppsScreen(
                     .weight(1f)
                     .fillMaxWidth()
                     .padding(top = DrawerDimens.GridTop)
-                    .graphicsLayer { alpha = 1f - searchFade.value },
+                    .graphicsLayer {
+                        alpha = 1f - searchFade.value
+                        val scale = 1f - (1f - AddToHomeScale) * makeRoom.value
+                        scaleX = scale
+                        scaleY = scale
+                        transformOrigin = TransformOrigin(0.5f, 1f)
+                    },
             ) {
                 val grid = with(density) {
                     DrawerGrid(
@@ -420,6 +430,9 @@ internal fun AppsScreen(
         }
     }
 }
+
+/** How small the pages get while "Add to Home" shows (see AppsScreen). */
+private const val AddToHomeScale = 0.92f
 
 /** Page dots above the search bar (only with more than one page), read by TalkBack as "Page 1 of 3". */
 @Composable

@@ -16,23 +16,43 @@ import com.homebase.launcher.ui.HomeModel
 import com.homebase.launcher.ui.WidgetTarget
 
 /**
- * Places widgets that finished adding (see [WidgetHost.placements]) on [target]: the first free
- * spot of the widget page, or page 1's slot (replacing the widget there). A widget that no longer
- * fits is freed with One UI's "no more room" message.
+ * Places widgets that finished adding (see [WidgetHost.placements]) on [target]: the grid pages
+ * (on [preferredPage] when it has room, else the first free spot, a new page when they're full),
+ * or page 1's slot (replacing the widget there). [onPlaced] gets the grid page a widget went on.
+ * A widget that can't be placed is freed with One UI's "no more room" message.
+ *
+ * Only with a model built from the saved layout and the loaded apps: before that (the launcher
+ * restarted while a widget's setup screen was open) every cell would look free. Placements wait.
  */
 @Composable
-internal fun WidgetPlacementEffect(host: WidgetHost, model: HomeModel, actions: HomeActions, target: WidgetTarget) {
+internal fun WidgetPlacementEffect(
+    host: WidgetHost,
+    model: HomeModel,
+    actions: HomeActions,
+    target: WidgetTarget,
+    preferredPage: () -> Int? = { null },
+    onPlaced: (gridPage: Int) -> Unit = {},
+) {
     val context = LocalContext.current
     val placements by host.placements.collectAsState()
     val currentModel by rememberUpdatedState(model)
     val currentActions by rememberUpdatedState(actions)
-    LaunchedEffect(placements, target) {
+    val currentPreferredPage by rememberUpdatedState(preferredPage)
+    val currentOnPlaced by rememberUpdatedState(onPlaced)
+    val ready = !model.loading && model.layout.initialized
+    LaunchedEffect(placements, target, ready) {
+        if (!ready) return@LaunchedEffect
         placements.filter { it.target == target }.forEach { p ->
             host.placementHandled(p)
             when (target) {
-                WidgetTarget.PAGE -> if (!currentActions.gridAdd(Refs.widget(p.appWidgetId), p.spanX, p.spanY)) {
-                    currentActions.widgetDelete(p.appWidgetId)
-                    Toast.makeText(context, R.string.widgets_no_room, Toast.LENGTH_SHORT).show()
+                WidgetTarget.PAGE -> {
+                    val page = currentActions.gridAdd(Refs.widget(p.appWidgetId), p.spanX, p.spanY, currentPreferredPage())
+                    if (page != null) {
+                        currentOnPlaced(page)
+                    } else {
+                        currentActions.widgetDelete(p.appWidgetId)
+                        Toast.makeText(context, R.string.widgets_no_room, Toast.LENGTH_SHORT).show()
+                    }
                 }
                 WidgetTarget.SLOT -> {
                     val old = currentModel.layout.slotWidgetId
@@ -45,8 +65,9 @@ internal fun WidgetPlacementEffect(host: WidgetHost, model: HomeModel, actions: 
 }
 
 /**
- * Removes widget page items whose widgets the system deleted (their app was uninstalled), and once
- * per process frees widget ids nothing uses (left behind by a crash mid-add). Nothing is freed
+ * Removes grid page items (on every page) whose widgets the system deleted (their app was
+ * uninstalled), and once per process frees widget ids nothing uses (left behind by a crash
+ * mid-add). Nothing is freed
  * while part of the saved layout couldn't be read
  * ([com.homebase.launcher.data.HomeLayout.loadFailed]): that part may still use some of them.
  */

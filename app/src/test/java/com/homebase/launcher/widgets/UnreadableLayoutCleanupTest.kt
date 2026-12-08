@@ -55,12 +55,13 @@ class UnreadableLayoutCleanupTest {
 
     private fun show(layout: HomeLayout) {
         val model = Fixtures.model(layout = layout)
+        val ui = HomeUiState()
         compose.setContent {
             CompositionLocalProvider(LocalWidgetHost provides host) {
                 HomeScreenContent(
                     model = model,
-                    ui = HomeUiState(),
-                    pagerState = rememberPagerState(initialPage = HomePages.WIDGET_PAGE, pageCount = { HomePages.PAGE_COUNT }),
+                    ui = ui,
+                    pagerState = rememberPagerState(initialPage = HomePages.WIDGET_PAGE, pageCount = { HomePages.pageCount(model.layout, ui) }),
                     actions = actions,
                     modifier = Modifier
                         .fillMaxSize()

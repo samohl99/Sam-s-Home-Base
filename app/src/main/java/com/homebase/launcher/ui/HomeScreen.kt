@@ -5,10 +5,12 @@ import android.content.Intent
 import android.provider.Settings
 import android.widget.Toast
 import androidx.activity.compose.BackHandler
+import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.gestures.Orientation
 import androidx.compose.foundation.gestures.ScrollableDefaults
 import androidx.compose.foundation.gestures.scrollable
@@ -20,13 +22,16 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.systemBars
 import androidx.compose.foundation.layout.windowInsetsPadding
 import androidx.compose.foundation.pager.HorizontalPager
 import androidx.compose.foundation.pager.PagerDefaults
 import androidx.compose.foundation.pager.PagerState
 import androidx.compose.foundation.pager.rememberPagerState
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material3.Icon
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.DisposableEffect
@@ -40,10 +45,15 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
+import androidx.compose.runtime.snapshotFlow
+import androidx.compose.runtime.withFrameNanos
+import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Rect
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.TransformOrigin
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.layout.LayoutCoordinates
@@ -56,7 +66,9 @@ import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.platform.LocalLayoutDirection
 import androidx.compose.ui.platform.LocalView
+import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.LiveRegionMode
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.liveRegion
@@ -75,6 +87,7 @@ import com.homebase.launcher.ScreenLockService
 import com.homebase.launcher.data.AppEntry
 import com.homebase.launcher.data.BadgeStyle
 import com.homebase.launcher.ui.components.HomeDimens
+import com.homebase.launcher.ui.dnd.DragBarHeight
 import com.homebase.launcher.ui.dnd.DragController
 import com.homebase.launcher.ui.dnd.DragItem
 import com.homebase.launcher.ui.dnd.DragLayer
@@ -106,7 +119,11 @@ import com.homebase.launcher.widgets.WidgetPage
 import com.homebase.launcher.widgets.WidgetPicker
 import com.homebase.launcher.widgets.WidgetSlot
 import kotlin.math.roundToInt
+import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.withTimeoutOrNull
 
 /** Page 1's widget slot: one One UI grid row (a 4 x 1 widget). */
 private val WidgetSlotHeight = 104.dp
@@ -118,6 +135,28 @@ private const val DrawerTravel = 0.4f
 /** Page size in edit mode, as a fraction of the normal page (One UI shrinks pages to show their outline). */
 private const val EditPageScale = 0.8f
 
+/** How far below the top of the home pages they keep clear while drag and drop's bars show. */
+internal val DragRoomClearance = DragBarHeight + 4.dp
+
+/** The pages never shrink below this for the bars (a very short window). */
+private const val MinDragRoomScale = 0.5f
+
+/** How long the pages take to shrink for the bars, or to grow back. */
+private const val DragRoomMillis = 200
+
+/**
+ * How much the home pages shrink, towards their bottom centre, while drag and drop's bars show:
+ * enough that their top moves [clearance] px down, below the bars, so the bars cover none of their
+ * icons, page 1's widget slot or a grid page's first row (like One UI, whose pages make room for
+ * them). [pagesHeight] is the pages' height in px. Edit mode's miniature pages ([editProgress] 1)
+ * already sit lower, so they shrink only by what is still missing.
+ */
+internal fun dragRoomScale(pagesHeight: Float, clearance: Float, editProgress: Float): Float {
+    if (pagesHeight <= 0f) return 1f
+    val editDrop = (1f - EditPageScale) / 2f * editProgress.coerceIn(0f, 1f)
+    return ((pagesHeight - clearance) / (pagesHeight * (1f - editDrop))).coerceIn(MinDragRoomScale, 1f)
+}
+
 /** Holding a dragged item this close to a page's left or right edge turns the page. */
 private val DragEdgeZone = 24.dp
 
@@ -128,7 +167,8 @@ fun HomeScreen(viewModel: HomeViewModel, homePresses: Flow<Unit>) {
     val model by viewModel.model.collectAsStateWithLifecycle()
     val actions = remember(viewModel, context, view) { AppHomeActions(viewModel, context, view) }
     val ui = remember { HomeUiState() }
-    val pagerState = rememberPagerState(pageCount = { HomePages.PAGE_COUNT })
+    // Two rings, then as many grid pages as there are (and "+" in edit mode).
+    val pagerState = rememberPagerState(pageCount = { HomePages.pageCount(model.layout, ui) })
     val scope = rememberCoroutineScope()
 
     // Home pressed while on the home screen: close whatever is open, else go back to page 1 (like One UI).
@@ -165,11 +205,20 @@ internal fun HomeScreenContent(
     actions: HomeActions,
     modifier: Modifier = Modifier,
     widgetSlot: @Composable (Modifier) -> Unit = { m -> WidgetSlot(model, ui, actions, m) },
-    widgetPage: @Composable () -> Unit = { WidgetPage(model, ui, actions, Modifier.fillMaxSize()) },
+    /** Grid page `gridPage`; null for the real one ([WidgetPage]). */
+    widgetPage: (@Composable (gridPage: Int) -> Unit)? = null,
     /** Double tap to turn off screen: turns it off, or returns false when that isn't allowed yet. */
     lockScreen: () -> Boolean = ScreenLockService::lock,
 ) {
     val scope = rememberCoroutineScope()
+
+    // A widget added from the picker landed on grid page `page` (maybe after its bind and setup
+    // screens): like One UI, edit mode and the Apps screen close and the pages turn to show it.
+    val onWidgetPlaced: (Int) -> Unit = remember(ui, pagerState, scope) {
+        { page -> showPlacedWidget(ui, pagerState, scope, page) }
+    }
+    val gridPage: @Composable (Int) -> Unit = widgetPage
+        ?: { page -> WidgetPage(model, ui, actions, Modifier.fillMaxSize(), gridPage = page, onWidgetPlaced = onWidgetPlaced) }
     val claims = remember { TouchClaims() }
     var heightPx by remember { mutableFloatStateOf(1f) }
     val currentModel by rememberUpdatedState(model)
@@ -257,7 +306,7 @@ internal fun HomeScreenContent(
                 pagerState = pagerState,
                 actions = actions,
                 widgetSlot = widgetSlot,
-                widgetPage = widgetPage,
+                widgetPage = gridPage,
                 modifier = Modifier
                     .fillMaxSize()
                     .graphicsLayer {
@@ -287,6 +336,25 @@ internal fun HomeScreenContent(
     }
 }
 
+/**
+ * Shows a widget that was just placed on grid page [page]: leaves edit mode, closes the Apps
+ * screen, and turns the pages to it once the pager has that page (a new page shows up when the
+ * saved layout catches up). Not while something is being dragged.
+ */
+private fun showPlacedWidget(ui: HomeUiState, pagerState: PagerState, scope: CoroutineScope, page: Int) {
+    ui.editMode = false
+    if (ui.drawer.isVisible) ui.drawer.close(scope)
+    if (ui.dnd.isActive) return
+    val target = HomePages.pagerPageOf(page)
+    scope.launch {
+        withTimeoutOrNull(PLACED_PAGE_WAIT_MILLIS) { snapshotFlow { pagerState.pageCount }.first { it > target } } ?: return@launch
+        if (!ui.dnd.isActive) pagerState.animateScrollToPage(target)
+    }
+}
+
+/** How long to wait for a new page holding a just-placed widget to show up in the pager. */
+private const val PLACED_PAGE_WAIT_MILLIS = 3_000L
+
 /** Home pages, page dots and the dock (or the edit-mode buttons). */
 @Composable
 internal fun HomeContent(
@@ -296,7 +364,7 @@ internal fun HomeContent(
     actions: HomeActions,
     modifier: Modifier = Modifier,
     widgetSlot: @Composable (Modifier) -> Unit,
-    widgetPage: @Composable () -> Unit,
+    widgetPage: @Composable (gridPage: Int) -> Unit,
 ) {
     val edit by animateFloatAsState(if (ui.editMode) 1f else 0f, tween(300), label = "edit")
     // The animated value is read only in draw lambdas; composition follows just these (not every frame).
@@ -316,7 +384,34 @@ internal fun HomeContent(
     }
 
     val pages = remember { CoordinatesHolder() }
-    SideEffect { ui.dnd.pagesBounds = { pages.coordinates?.takeIf { it.isAttached }?.boundsInWindow() } }
+    val clearancePx = with(LocalDensity.current) { DragRoomClearance.toPx() }
+
+    // While drag and drop's bars show at the top, the pages shrink towards their bottom so the bars
+    // cover none of their icons. Drop targets go by where things are on screen, so they follow; one
+    // that slides under a still finger is picked up at once.
+    val room = remember { Animatable(0f) }
+    val makeRoom = ui.dnd.makesRoom
+    LaunchedEffect(makeRoom) {
+        room.animateTo(if (makeRoom) 1f else 0f, tween(DragRoomMillis)) { ui.dnd.targetsMoved() }
+        withFrameNanos { } // drawn at the final size
+        ui.dnd.targetsMoved()
+    }
+    SideEffect {
+        ui.dnd.pagesBounds = { pages.coordinates?.takeIf { it.isAttached }?.boundsInWindow() }
+        ui.dnd.onShrunkPages = { r ->
+            val box = pages.coordinates?.takeIf { it.isAttached }?.boundsInWindow()
+            if (box == null) {
+                r
+            } else {
+                val scale = dragRoomScale(box.height, clearancePx, edit)
+                val origin = Offset(box.center.x, box.bottom)
+                Rect(origin + (r.topLeft - origin) * scale, origin + (r.bottomRight - origin) * scale)
+            }
+        }
+    }
+
+    val gridPages = HomePages.gridPages(model.layout, ui)
+    val addPage = HomePages.showsAddPage(model.layout, ui)
 
     Column(modifier) {
         HomePager(
@@ -330,11 +425,21 @@ internal fun HomeContent(
             editProgress = { edit },
             widgetSlot = widgetSlot,
             widgetPage = widgetPage,
+            addPageAt = if (addPage) HomePages.pagerPageOf(gridPages) else null,
+            // "+": an empty page after the last one (shown until edit mode ends, kept once it holds something).
+            onAddPage = { ui.minGridPages = HomePages.gridPages(model.layout, ui) + 1 },
             dnd = ui.dnd,
             modifier = Modifier
                 .weight(1f)
                 .fillMaxWidth()
-                .onGloballyPositioned { pages.coordinates = it },
+                // The pages' full area (pages turn at its edges), whatever their size.
+                .onGloballyPositioned { pages.coordinates = it }
+                .graphicsLayer {
+                    val scale = 1f - (1f - dragRoomScale(size.height, clearancePx, edit)) * room.value
+                    scaleX = scale
+                    scaleY = scale
+                    transformOrigin = TransformOrigin(0.5f, 1f)
+                },
         )
         // A sideways swipe that starts on the dots or the dock turns the page too, following the
         // finger (One UI's dock hands it to the pages). Taps and long presses still reach the dock.
@@ -349,7 +454,7 @@ internal fun HomeContent(
                     flingBehavior = PagerDefaults.flingBehavior(pagerState),
                 ),
         ) {
-            HomePageDots(pagerState, Modifier.fillMaxWidth().height(PageIndicatorHeight))
+            HomePageDots(pagerState, addPage, Modifier.fillMaxWidth().height(PageIndicatorHeight))
             Box(Modifier.fillMaxWidth().height(DockHeight)) {
                 if (showDock) {
                     Dock(
@@ -367,7 +472,10 @@ internal fun HomeContent(
                     EditModeBar(
                         onWallpaper = { ui.editMode = false; actions.openWallpaperPicker() },
                         onThemes = { ui.editMode = false; actions.openThemes() },
-                        onWidgets = { ui.sheet = SheetRequest.Widgets(WidgetTarget.PAGE) },
+                        // Added widgets go on the grid page showing, if there's room there.
+                        onWidgets = {
+                            ui.sheet = SheetRequest.Widgets(WidgetTarget.PAGE, gridPage = HomePages.gridPageOf(pagerState.currentPage))
+                        },
                         onSettings = { ui.editMode = false; actions.openHomeSettings() },
                         modifier = Modifier.fillMaxSize().graphicsLayer { alpha = edit },
                     )
@@ -377,13 +485,23 @@ internal fun HomeContent(
     }
 }
 
-/** The page dots; TalkBack reads them as "Page 1 of 3" and says the new page when it changes. */
+/**
+ * The page dots, with a "+" for edit mode's add page ([addPage]); TalkBack reads them as
+ * "Page 1 of 3" (or "Add page" there) and says the new page when it changes.
+ */
 @Composable
-private fun HomePageDots(pagerState: PagerState, modifier: Modifier = Modifier) {
-    val label = stringResource(R.string.drawer_page, pagerState.currentPage + 1, HomePages.PAGE_COUNT)
+private fun HomePageDots(pagerState: PagerState, addPage: Boolean, modifier: Modifier = Modifier) {
+    val count = pagerState.pageCount
+    val pages = if (addPage) count - 1 else count
+    val label = if (addPage && pagerState.currentPage >= pages) {
+        stringResource(R.string.home_add_page)
+    } else {
+        stringResource(R.string.drawer_page, (pagerState.currentPage + 1).coerceAtMost(pages), pages)
+    }
     PageIndicator(
         pagerState = pagerState,
-        pageCount = HomePages.PAGE_COUNT,
+        pageCount = count,
+        addPage = addPage,
         modifier = modifier.semantics {
             contentDescription = label
             liveRegion = LiveRegionMode.Polite
@@ -392,8 +510,9 @@ private fun HomePageDots(pagerState: PagerState, modifier: Modifier = Modifier) 
 }
 
 /**
- * The three home pages (two rings, then the widget page). In edit mode ([editProgress] = 1) each
- * page shrinks inside an outline with its neighbours peeking in, like One UI.
+ * The home pages: two rings, then the grid pages ([widgetPage]), and at [addPageAt] edit mode's
+ * "+" page. In edit mode ([editProgress] = 1) each page shrinks inside an outline with its
+ * neighbours peeking in, like One UI.
  */
 @Composable
 internal fun HomePager(
@@ -407,7 +526,9 @@ internal fun HomePager(
     badgeStyle: BadgeStyle = BadgeStyle.NUMBER,
     editProgress: () -> Float = { 0f },
     widgetSlot: @Composable (Modifier) -> Unit = {},
-    widgetPage: @Composable () -> Unit = {},
+    widgetPage: @Composable (gridPage: Int) -> Unit = {},
+    addPageAt: Int? = null,
+    onAddPage: () -> Unit = {},
     dnd: DragController? = null,
 ) {
     var fullWidth by remember { mutableIntStateOf(0) }
@@ -419,7 +540,7 @@ internal fun HomePager(
 
     HorizontalPager(
         state = pagerState,
-        beyondViewportPageCount = HomePages.PAGE_COUNT - 1, // keep every ring's rotation alive
+        beyondViewportPageCount = (pagerState.pageCount - 1).coerceAtLeast(0), // keep every ring's rotation alive
         contentPadding = PaddingValues(horizontal = sidePadding),
         // While something is dragged, only holding it at an edge turns the page.
         userScrollEnabled = dnd?.isActive != true,
@@ -431,7 +552,9 @@ internal fun HomePager(
                 .editModeScale(fullWidth = { fullWidth }),
         ) {
             val page = pages.firstOrNull { it.spec.id == pageIndex }
-            if (page != null) {
+            if (pageIndex == addPageAt) {
+                AddPage(onAddPage)
+            } else if (page != null) {
                 RingPage(
                     page = page,
                     onAppClick = onAppClick,
@@ -444,7 +567,7 @@ internal fun HomePager(
                     pageIndex = pageIndex,
                 )
             } else {
-                widgetPage()
+                HomePages.gridPageOf(pageIndex)?.let { widgetPage(it) }
             }
             if (outlined) {
                 Box(
@@ -459,6 +582,28 @@ internal fun HomePager(
         }
     }
 }
+
+/** Edit mode's last page: One UI's "+" that adds an empty page after the last one. */
+@Composable
+private fun AddPage(onAdd: () -> Unit) {
+    val label = stringResource(R.string.home_add_page)
+    Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
+        Box(
+            Modifier
+                .size(AddPageButton)
+                .clip(CircleShape)
+                .background(Color.White.copy(alpha = 0.22f))
+                .border(1.5.dp, Color.White.copy(alpha = 0.6f), CircleShape)
+                .clickable(role = Role.Button, onClick = onAdd)
+                .semantics { contentDescription = label },
+            contentAlignment = Alignment.Center,
+        ) {
+            Icon(painterResource(R.drawable.ic_popup_plus), contentDescription = null, tint = Color.White, modifier = Modifier.size(36.dp))
+        }
+    }
+}
+
+private val AddPageButton = 72.dp
 
 /**
  * Lays a page out at full screen width and scales it down to the (narrower) edit-mode page, so

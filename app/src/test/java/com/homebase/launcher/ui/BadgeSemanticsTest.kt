@@ -69,11 +69,12 @@ class BadgeSemanticsTest {
             settings = settings,
             badges = badges,
         )
+        val ui = HomeUiState()
         compose.setContent {
             HomeScreenContent(
                 model = model,
-                ui = HomeUiState(),
-                pagerState = rememberPagerState(pageCount = { HomePages.PAGE_COUNT }),
+                ui = ui,
+                pagerState = rememberPagerState(pageCount = { HomePages.pageCount(model.layout, ui) }),
                 actions = RecordingActions(),
                 modifier = Modifier
                     .fillMaxSize()
