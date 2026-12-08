@@ -12,6 +12,7 @@ import androidx.compose.ui.input.pointer.PointerId
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.input.pointer.positionChange
 import androidx.compose.ui.input.pointer.util.VelocityTracker
+import androidx.compose.ui.unit.dp
 import kotlin.math.abs
 import kotlinx.coroutines.withTimeoutOrNull
 
@@ -83,6 +84,12 @@ interface HomeGestureCallbacks {
 
     /** A tap that nothing else handled (empty space), at [position] (local px). */
     fun onTap(position: Offset) {}
+
+    /** Whether a double tap on empty space is live now (double tap to turn off screen). */
+    fun doubleTapEnabled(): Boolean = false
+
+    /** Two quick taps on empty space, close together, while [doubleTapEnabled]. */
+    fun onDoubleTap() {}
 }
 
 /**
@@ -92,10 +99,13 @@ interface HomeGestureCallbacks {
  * - **Swipe down** opens the notification panel.
  * - **Long press** on empty space, or **pinch in**, opens edit mode.
  * - **Tap** on empty space is reported too (it leaves edit mode).
+ * - **Double tap** on empty space, when [HomeGestureCallbacks.doubleTapEnabled] (turns the screen off).
  *
  * Vertical swipes are decided in the Initial pass, before children: once the finger has moved
  * past touch slop mostly vertically, the swipe is taken and children see consumed events (the
  * pager and ring stop, widgets get a cancel). Horizontal movement is left to the pager and rings.
+ * A finger held still until the long-press timeout makes a long press (an item's menu or edit
+ * mode), never a swipe: moving it afterwards opens neither the app drawer nor the notification panel.
  * Long press is decided in the Main pass, after children, so items that claimed the touch win.
  */
 fun Modifier.homeGestures(claims: TouchClaims, callbacks: HomeGestureCallbacks): Modifier = this
@@ -106,6 +116,7 @@ fun Modifier.homeGestures(claims: TouchClaims, callbacks: HomeGestureCallbacks):
             claims.reset()
             if (!callbacks.swipesEnabled()) return@awaitEachGesture
             val slop = viewConfiguration.touchSlop
+            val longPress = viewConfiguration.longPressTimeoutMillis
             var total = Offset.Zero
             var pinchStart = 0f
             while (true) {
@@ -129,9 +140,14 @@ fun Modifier.homeGestures(claims: TouchClaims, callbacks: HomeGestureCallbacks):
                 }
                 val change = event.changes.firstOrNull { it.id == down.id } ?: return@awaitEachGesture
                 if (!change.pressed) return@awaitEachGesture
+                // Held still until the long press: it's a long press (menu, edit mode), not a swipe.
+                // A still finger sends no events, so this shows at the first move after the timeout.
+                if (change.uptimeMillis - down.uptimeMillis >= longPress && total.getDistance() <= slop) return@awaitEachGesture
                 total += change.positionChange()
                 if (total.getDistance() <= slop) continue
                 if (abs(total.y) <= abs(total.x) || claims.ownsVertical(down.id) || change.isConsumed) return@awaitEachGesture
+                // Something may have opened since the finger went down (a menu, edit mode, a drag).
+                if (!callbacks.swipesEnabled()) return@awaitEachGesture
                 change.consume()
                 if (total.y > 0f) {
                     callbacks.onSwipeDown()
@@ -157,24 +173,46 @@ fun Modifier.homeGestures(claims: TouchClaims, callbacks: HomeGestureCallbacks):
         }
     }
     .pointerInput(claims, callbacks) {
-        // Long press on empty space (Main pass: children have had their say).
+        // Long press and taps on empty space (Main pass: children have had their say).
+        val doubleTapSlop = DoubleTapSlop.toPx()
+        // The last tap on empty space that may start a double tap; any other touch forgets it.
+        var lastTap: EmptyTap? = null
         awaitEachGesture {
             val down = awaitFirstDown(requireUnconsumed = false)
+            val previous = lastTap
+            lastTap = null
             if (!callbacks.pressesEnabled() || down.isConsumed) return@awaitEachGesture
             val slop = viewConfiguration.touchSlop
             val ended = withTimeoutOrNull(viewConfiguration.longPressTimeoutMillis) { awaitLongPressCancel(down.id, down.position, slop) }
-            when {
-                ended == null -> if (!claims.ownsLongPress(down.id) && callbacks.pressesEnabled()) {
+            when (ended) {
+                null -> if (!claims.ownsLongPress(down.id) && callbacks.pressesEnabled()) {
                     callbacks.onLongPress(down.position)
                     consumeUntilAllUp(PointerEventPass.Main)
                 }
-                ended == PressEnd.Tap -> callbacks.onTap(down.position)
-                else -> Unit
+                is PressEnd.Tap -> {
+                    // Asked before onTap, which may leave edit mode: the tap that leaves it doesn't count.
+                    // A ring app claims its touch without consuming it: tapping it isn't empty space.
+                    val canDouble = callbacks.doubleTapEnabled() && !claims.ownsLongPress(down.id)
+                    callbacks.onTap(down.position)
+                    if (!canDouble) return@awaitEachGesture
+                    val second = previous != null &&
+                        down.uptimeMillis - previous.upTime in viewConfiguration.doubleTapMinTimeMillis..viewConfiguration.doubleTapTimeoutMillis &&
+                        (down.position - previous.position).getDistance() <= doubleTapSlop
+                    if (second) callbacks.onDoubleTap() else lastTap = EmptyTap(down.position, ended.upTime)
+                }
+                PressEnd.Cancelled -> Unit
             }
         }
     }
 
-private enum class PressEnd { Tap, Cancelled }
+private sealed interface PressEnd {
+    /** Lifted cleanly, at [upTime] (uptime ms). */
+    class Tap(val upTime: Long) : PressEnd
+    data object Cancelled : PressEnd
+}
+
+/** A tap on empty space: where it went down and when it lifted (uptime ms). */
+private class EmptyTap(val position: Offset, val upTime: Long)
 
 /** Returns as soon as the touch stops being a long-press candidate: lifted cleanly (a tap) or anything else. */
 private suspend fun AwaitPointerEventScope.awaitLongPressCancel(id: PointerId, start: Offset, slop: Float): PressEnd {
@@ -183,7 +221,7 @@ private suspend fun AwaitPointerEventScope.awaitLongPressCancel(id: PointerId, s
         if (event.changes.count { it.pressed } > 1) return PressEnd.Cancelled
         val c = event.changes.firstOrNull { it.id == id } ?: return PressEnd.Cancelled
         if (c.isConsumed) return PressEnd.Cancelled
-        if (!c.pressed) return PressEnd.Tap
+        if (!c.pressed) return PressEnd.Tap(c.uptimeMillis)
         if ((c.position - start).getDistance() > slop) return PressEnd.Cancelled
     }
 }
@@ -197,3 +235,6 @@ private suspend fun AwaitPointerEventScope.consumeUntilAllUp(pass: PointerEventP
 
 /** A pinch counts once the fingers are this much closer than where they started. */
 private const val PINCH_IN_RATIO = 0.75f
+
+/** The second tap of a double tap lands this close to the first (Android's double tap slop). */
+private val DoubleTapSlop = 100.dp

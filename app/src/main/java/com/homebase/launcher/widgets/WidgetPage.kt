@@ -2,7 +2,7 @@ package com.homebase.launcher.widgets
 
 import android.content.Context
 import androidx.compose.foundation.Image
-import androidx.compose.foundation.clickable
+import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -81,8 +81,10 @@ import kotlin.math.roundToInt
  * Page 3: One UI's standard home page, a grid of [HomeModel.settings]' columns x rows cells filling
  * the page, holding widgets, apps and folders ([HomeModel.grid]) at their cells.
  *
- * Apps: tap opens, long press opens the app menu. Folders: tap opens. Widgets: long press opens the
- * widget menu. An empty page says how to add widgets (and tapping the hint opens the picker).
+ * Apps: tap opens, long press opens the app menu. Folders: tap opens, long press opens edit mode
+ * (there's no folder menu on the home screen yet). Widgets: long press opens the widget menu. An
+ * empty page says how to add widgets: tapping the hint opens the picker, long-pressing it (like
+ * any empty space) opens edit mode.
  *
  * Drag and drop: after a long press, moving the finger picks an app, folder or widget up. Dropped
  * items need free cells (a translucent outline shows where they'd go); an app dropped onto an app
@@ -120,6 +122,7 @@ fun WidgetPage(model: HomeModel, ui: HomeUiState, actions: HomeActions, modifier
         if (model.grid.isEmpty() && dnd.session == null) {
             EmptyPageHint(
                 onClick = { ui.sheet = SheetRequest.Widgets(WidgetTarget.PAGE) },
+                onLongClick = { if (dnd.allowsLongPress()) ui.editMode = true },
                 modifier = Modifier.align(Alignment.Center),
             )
         }
@@ -211,8 +214,14 @@ private fun GridCell(gi: GridItemUi, model: HomeModel, ui: HomeUiState, actions:
             onClick = { bounds ->
                 if (ui.editMode) ui.editMode = false else ui.folder = FolderRequest(content.folder.id, bounds, source)
             },
-            // No menu: a long press only picks the folder up when the finger then moves.
-            onLongClick = { bounds -> ui.dnd.arm(DragItem.Folder(content.folder), source, bounds, sourcePage = HomePages.WIDGET_PAGE) },
+            // No folder menu yet: a long press opens edit mode (like empty space), and moving the
+            // finger then picks the folder up.
+            onLongClick = { bounds ->
+                if (ui.dnd.allowsLongPress()) {
+                    ui.editMode = true
+                    ui.dnd.arm(DragItem.Folder(content.folder), source, bounds, sourcePage = HomePages.WIDGET_PAGE)
+                }
+            },
             badge = model.badgeFor(content.folder),
             badgeStyle = model.settings.badgeStyle,
             modifier = Modifier.fillMaxSize().wrapContentSize(Alignment.Center),
@@ -327,16 +336,21 @@ internal class CoordinatesRef {
     var coordinates: LayoutCoordinates? = null
 }
 
-/** One UI-style hint on an empty widget page. */
+/** One UI-style hint on an empty widget page. Its long press plays the long-press haptic (combinedClickable's default). */
 @Composable
-private fun EmptyPageHint(onClick: () -> Unit, modifier: Modifier = Modifier) {
+private fun EmptyPageHint(onClick: () -> Unit, onLongClick: () -> Unit, modifier: Modifier = Modifier) {
     Column(
         horizontalAlignment = Alignment.CenterHorizontally,
         verticalArrangement = Arrangement.spacedBy(10.dp),
         modifier = modifier
             .widthIn(max = 260.dp)
             .clip(RoundedCornerShape(20.dp))
-            .clickable(role = Role.Button, onClick = onClick)
+            .combinedClickable(
+                role = Role.Button,
+                onLongClickLabel = stringResource(R.string.home_edit_action),
+                onLongClick = onLongClick,
+                onClick = onClick,
+            )
             .padding(horizontal = 20.dp, vertical = 16.dp),
     ) {
         Image(

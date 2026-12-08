@@ -1,0 +1,17 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <!-- Long press on a placeholder (empty widget slot, empty page hint): what it does, for TalkBack. -->
+    <string name="home_edit_action">Edit Home screen</string>
+
+    <!-- Double tap to turn off screen (One UI: Advanced features > Motions and gestures). -->
+    <string name="settings_double_tap_sleep">Double tap to turn off screen</string>
+    <string name="settings_double_tap_sleep_summary">Double tap an empty area of the Home screen to turn off the screen.</string>
+    <string name="double_tap_sleep_access_title">Allow Home Base to turn off the screen</string>
+    <string name="double_tap_sleep_access_message">Home Base turns off the screen through an accessibility service that only locks the phone. On the next screen, find Home Base and turn it on.</string>
+    <string name="double_tap_sleep_needs_access">To turn off the screen with a double tap, turn on Home Base in Accessibility.</string>
+
+    <!-- The accessibility service, as Settings > Accessibility lists it. -->
+    <string name="screen_lock_service_label">Home Base: Double tap to turn off screen</string>
+    <string name="screen_lock_service_summary">Turns off the screen when you double tap an empty area of the Home screen.</string>
+    <string name="screen_lock_service_description">Lets Home Base turn off the screen, like the Side key, when you double tap an empty area of the Home screen. It doesn\'t read the screen or what you type.</string>
+</resources>

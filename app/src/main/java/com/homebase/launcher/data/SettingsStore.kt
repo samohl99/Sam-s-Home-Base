@@ -31,6 +31,11 @@ data class HomeSettings(
     val planetSize: Map<Int, Float> = emptyMap(),
     /** The badge style (NUMBER or DOT) that comes back when "App icon badges" is switched on again. */
     val lastBadgeStyle: BadgeStyle = BadgeStyle.NUMBER,
+    /**
+     * Double tap an empty area of the home screen to turn the screen off (One UI's "Double tap to
+     * turn off screen"). Off by default: it needs Home Base's accessibility service switched on.
+     */
+    val doubleTapToSleep: Boolean = false,
 ) {
     fun planetSizeFor(pageId: Int): Float = planetSize[pageId] ?: 1f
 
@@ -79,6 +84,7 @@ class SettingsStore(context: Context) {
         putInt("gridRows", s.gridRows)
         putString("planetSize", s.planetSize.entries.joinToString(",") { "${it.key}=${it.value}" })
         putString("lastBadgeStyle", s.lastBadgeStyle.name)
+        putBoolean("doubleTapToSleep", s.doubleTapToSleep)
     }
 
     private fun load(): HomeSettings {
@@ -101,6 +107,7 @@ class SettingsStore(context: Context) {
             lastBadgeStyle = runCatching { BadgeStyle.valueOf(prefs.getString("lastBadgeStyle", null)!!) }
                 .getOrDefault(d.lastBadgeStyle)
                 .takeIf { it != BadgeStyle.OFF } ?: BadgeStyle.NUMBER,
+            doubleTapToSleep = prefs.getBoolean("doubleTapToSleep", d.doubleTapToSleep),
         )
     }
 }

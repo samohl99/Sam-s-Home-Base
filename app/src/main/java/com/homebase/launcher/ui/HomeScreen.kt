@@ -1,11 +1,17 @@
 package com.homebase.launcher.ui
 
+import android.content.ActivityNotFoundException
+import android.content.Intent
+import android.provider.Settings
 import android.widget.Toast
 import androidx.activity.compose.BackHandler
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
+import androidx.compose.foundation.gestures.Orientation
+import androidx.compose.foundation.gestures.ScrollableDefaults
+import androidx.compose.foundation.gestures.scrollable
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
@@ -17,6 +23,7 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.systemBars
 import androidx.compose.foundation.layout.windowInsetsPadding
 import androidx.compose.foundation.pager.HorizontalPager
+import androidx.compose.foundation.pager.PagerDefaults
 import androidx.compose.foundation.pager.PagerState
 import androidx.compose.foundation.pager.rememberPagerState
 import androidx.compose.foundation.shape.RoundedCornerShape
@@ -25,6 +32,7 @@ import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.SideEffect
+import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableIntStateOf
@@ -37,6 +45,7 @@ import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Rect
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.layout.LayoutCoordinates
 import androidx.compose.ui.layout.boundsInWindow
 import androidx.compose.ui.layout.layout
@@ -45,7 +54,13 @@ import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalHapticFeedback
+import androidx.compose.ui.platform.LocalLayoutDirection
 import androidx.compose.ui.platform.LocalView
+import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.semantics.LiveRegionMode
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.liveRegion
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.unit.Constraints
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.Lifecycle
@@ -56,6 +71,7 @@ import com.homebase.launcher.HomePages
 import com.homebase.launcher.HomeViewModel
 import com.homebase.launcher.R
 import com.homebase.launcher.RingPageUi
+import com.homebase.launcher.ScreenLockService
 import com.homebase.launcher.data.AppEntry
 import com.homebase.launcher.data.BadgeStyle
 import com.homebase.launcher.ui.components.HomeDimens
@@ -150,17 +166,21 @@ internal fun HomeScreenContent(
     modifier: Modifier = Modifier,
     widgetSlot: @Composable (Modifier) -> Unit = { m -> WidgetSlot(model, ui, actions, m) },
     widgetPage: @Composable () -> Unit = { WidgetPage(model, ui, actions, Modifier.fillMaxSize()) },
+    /** Double tap to turn off screen: turns it off, or returns false when that isn't allowed yet. */
+    lockScreen: () -> Boolean = ScreenLockService::lock,
 ) {
     val scope = rememberCoroutineScope()
     val claims = remember { TouchClaims() }
     var heightPx by remember { mutableFloatStateOf(1f) }
     val currentModel by rememberUpdatedState(model)
     val currentActions by rememberUpdatedState(actions)
+    val currentLockScreen by rememberUpdatedState(lockScreen)
 
     // Drag and drop works on this screen's pages, dock and overlays (see DragController).
     val dnd = ui.dnd
     val context = LocalContext.current
     val haptics = LocalHapticFeedback.current
+    val currentHaptics by rememberUpdatedState(haptics)
     val density = LocalDensity.current
     DisposableEffect(dnd, scope) {
         dnd.bind(scope)
@@ -176,25 +196,49 @@ internal fun HomeScreenContent(
         dnd.edgeZonePx = with(density) { DragEdgeZone.toPx() }
     }
 
+    /** Double tap to turn off screen, or, while Home Base's accessibility service is off, where to turn it on. */
+    fun doubleTapToSleep() {
+        if (currentLockScreen()) return
+        Toast.makeText(context, R.string.double_tap_sleep_needs_access, Toast.LENGTH_LONG).show()
+        try {
+            context.startActivity(Intent(Settings.ACTION_ACCESSIBILITY_SETTINGS).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
+        } catch (_: ActivityNotFoundException) {
+            // No accessibility settings screen: the toast says where to go.
+        }
+    }
+
     val gestures = remember(ui, scope) {
         object : HomeGestureCallbacks {
             override fun swipesEnabled() = ui.isHomeIdle && !ui.editMode
             override fun pressesEnabled() = ui.isHomeIdle
-            override fun onSwipeUp(dy: Float) = ui.drawer.dragBy(-dy / (heightPx * DrawerTravel))
-            override fun onSwipeUpEnd(velocityY: Float) = ui.drawer.release(scope, -velocityY / (heightPx * DrawerTravel))
+            override fun onSwipeUp(dy: Float) {
+                // Never under a menu or over edit mode; a swipe already moving the Apps screen carries on
+                // (once it shows, the home screen is no longer idle).
+                if (ui.drawer.isDragging || swipesEnabled()) ui.drawer.dragBy(-dy / (heightPx * DrawerTravel))
+            }
+            override fun onSwipeUpEnd(velocityY: Float) {
+                if (ui.drawer.isDragging) ui.drawer.release(scope, -velocityY / (heightPx * DrawerTravel))
+            }
             override fun onSwipeDown() {
-                if (currentModel.settings.swipeDownForNotifications && !ui.dnd.isActive) currentActions.expandNotifications()
+                if (swipesEnabled() && currentModel.settings.swipeDownForNotifications) currentActions.expandNotifications()
             }
             override fun onLongPress(position: Offset) {
-                if (!ui.dnd.isActive) ui.editMode = true
+                if (ui.dnd.isActive) return
+                // One UI vibrates as edit mode opens, like any long press.
+                if (!ui.editMode) currentHaptics.performHapticFeedback(HapticFeedbackType.LongPress)
+                ui.editMode = true
             }
             override fun onPinchIn() {
                 // A second finger while dragging is ignored.
-                if (!ui.dnd.isActive) ui.editMode = true
+                if (ui.dnd.isActive) return
+                if (!ui.editMode) currentHaptics.performHapticFeedback(HapticFeedbackType.GestureThresholdActivate)
+                ui.editMode = true
             }
             override fun onTap(position: Offset) {
                 if (ui.editMode) ui.editMode = false
             }
+            override fun doubleTapEnabled() = currentModel.settings.doubleTapToSleep && ui.isHomeIdle && !ui.editMode
+            override fun onDoubleTap() = doubleTapToSleep()
         }
     }
 
@@ -255,6 +299,10 @@ internal fun HomeContent(
     widgetPage: @Composable () -> Unit,
 ) {
     val edit by animateFloatAsState(if (ui.editMode) 1f else 0f, tween(300), label = "edit")
+    // The animated value is read only in draw lambdas; composition follows just these (not every frame).
+    val showDock by remember { derivedStateOf { edit < 1f } }
+    val showBar by remember { derivedStateOf { edit > 0f } }
+    val homeIdle by remember(ui) { derivedStateOf { ui.isHomeIdle } }
 
     fun open(app: AppEntry, bounds: Rect) {
         if (ui.editMode) ui.editMode = false else actions.launch(app, bounds)
@@ -288,31 +336,59 @@ internal fun HomeContent(
                 .fillMaxWidth()
                 .onGloballyPositioned { pages.coordinates = it },
         )
-        PageIndicator(pagerState, HomePages.PAGE_COUNT, Modifier.fillMaxWidth().height(PageIndicatorHeight))
-        Box(Modifier.fillMaxWidth().height(DockHeight)) {
-            if (edit < 1f) {
-                Dock(
-                    apps = model.dock,
-                    badgeFor = model::badgeFor,
-                    badgeStyle = model.settings.badgeStyle,
-                    onClick = ::open,
-                    onLongClick = { slot, app, bounds -> menu(app, bounds, ItemSource.Dock(slot), page = null) },
-                    onEmptySlotClick = { slot -> ui.sheet = SheetRequest.PickApp(PickPurpose.DockSlot(slot)) },
-                    modifier = Modifier.fillMaxSize().graphicsLayer { alpha = 1f - edit },
-                    dnd = ui.dnd,
-                )
-            }
-            if (edit > 0f) {
-                EditModeBar(
-                    onWallpaper = { ui.editMode = false; actions.openWallpaperPicker() },
-                    onThemes = { ui.editMode = false; actions.openThemes() },
-                    onWidgets = { ui.sheet = SheetRequest.Widgets(WidgetTarget.PAGE) },
-                    onSettings = { ui.editMode = false; actions.openHomeSettings() },
-                    modifier = Modifier.fillMaxSize().graphicsLayer { alpha = edit },
-                )
+        // A sideways swipe that starts on the dots or the dock turns the page too, following the
+        // finger (One UI's dock hands it to the pages). Taps and long presses still reach the dock.
+        Column(
+            Modifier
+                .fillMaxWidth()
+                .scrollable(
+                    state = pagerState,
+                    orientation = Orientation.Horizontal,
+                    enabled = homeIdle,
+                    reverseDirection = ScrollableDefaults.reverseDirection(LocalLayoutDirection.current, Orientation.Horizontal, false),
+                    flingBehavior = PagerDefaults.flingBehavior(pagerState),
+                ),
+        ) {
+            HomePageDots(pagerState, Modifier.fillMaxWidth().height(PageIndicatorHeight))
+            Box(Modifier.fillMaxWidth().height(DockHeight)) {
+                if (showDock) {
+                    Dock(
+                        apps = model.dock,
+                        badgeFor = model::badgeFor,
+                        badgeStyle = model.settings.badgeStyle,
+                        onClick = ::open,
+                        onLongClick = { slot, app, bounds -> menu(app, bounds, ItemSource.Dock(slot), page = null) },
+                        onEmptySlotClick = { slot -> ui.sheet = SheetRequest.PickApp(PickPurpose.DockSlot(slot)) },
+                        modifier = Modifier.fillMaxSize().graphicsLayer { alpha = 1f - edit },
+                        dnd = ui.dnd,
+                    )
+                }
+                if (showBar) {
+                    EditModeBar(
+                        onWallpaper = { ui.editMode = false; actions.openWallpaperPicker() },
+                        onThemes = { ui.editMode = false; actions.openThemes() },
+                        onWidgets = { ui.sheet = SheetRequest.Widgets(WidgetTarget.PAGE) },
+                        onSettings = { ui.editMode = false; actions.openHomeSettings() },
+                        modifier = Modifier.fillMaxSize().graphicsLayer { alpha = edit },
+                    )
+                }
             }
         }
     }
+}
+
+/** The page dots; TalkBack reads them as "Page 1 of 3" and says the new page when it changes. */
+@Composable
+private fun HomePageDots(pagerState: PagerState, modifier: Modifier = Modifier) {
+    val label = stringResource(R.string.drawer_page, pagerState.currentPage + 1, HomePages.PAGE_COUNT)
+    PageIndicator(
+        pagerState = pagerState,
+        pageCount = HomePages.PAGE_COUNT,
+        modifier = modifier.semantics {
+            contentDescription = label
+            liveRegion = LiveRegionMode.Polite
+        },
+    )
 }
 
 /**
@@ -335,9 +411,11 @@ internal fun HomePager(
     dnd: DragController? = null,
 ) {
     var fullWidth by remember { mutableIntStateOf(0) }
-    val edit = editProgress()
-    // Neighbouring pages peek in by the space the shrunken page leaves free.
-    val sidePadding = with(LocalDensity.current) { (fullWidth * (1f - EditPageScale) / 2f * edit).toDp() }
+    // Neighbouring pages peek in by the space the shrunken page leaves free. (Read here, as it's the
+    // pager's content padding; the pages themselves read the progress only to draw.)
+    val sidePadding = with(LocalDensity.current) { (fullWidth * (1f - EditPageScale) / 2f * editProgress()).toDp() }
+    val currentEditProgress by rememberUpdatedState(editProgress)
+    val outlined by remember { derivedStateOf { currentEditProgress() > 0f } }
 
     HorizontalPager(
         state = pagerState,
@@ -368,12 +446,12 @@ internal fun HomePager(
             } else {
                 widgetPage()
             }
-            if (edit > 0f) {
+            if (outlined) {
                 Box(
                     Modifier
                         .fillMaxSize()
                         .padding(4.dp)
-                        .graphicsLayer { alpha = edit }
+                        .graphicsLayer { alpha = currentEditProgress() }
                         .background(Color.White.copy(alpha = 0.08f), RoundedCornerShape(28.dp))
                         .border(1.5.dp, Color.White.copy(alpha = 0.45f), RoundedCornerShape(28.dp)),
                 )
