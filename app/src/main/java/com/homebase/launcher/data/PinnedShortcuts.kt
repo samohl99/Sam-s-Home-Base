@@ -9,6 +9,8 @@ import android.os.Looper
 import android.os.UserHandle
 import android.os.UserManager
 import com.homebase.launcher.LauncherGraph
+import com.homebase.launcher.LayoutOps
+import java.util.concurrent.ConcurrentHashMap
 import kotlinx.coroutines.CoroutineDispatcher
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
@@ -53,6 +55,16 @@ object ShortcutPins {
             if (want == pinned[key].orEmpty()) null else key to want
         }
         .toMap()
+
+    /**
+     * [layout] without the grid items of the shortcuts [gone] (refs the system no longer has: their
+     * app was uninstalled or its data cleared). Nothing is taken off while part of the saved layout
+     * couldn't be read ([HomeLayout.loadFailed]).
+     */
+    fun withoutGone(layout: HomeLayout, gone: Set<String>): HomeLayout {
+        if (layout.loadFailed || gone.isEmpty()) return layout
+        return layout.gridItems.filter { it.ref in gone }.fold(layout) { l, item -> LayoutOps.gridRemove(l, item.id) }
+    }
 }
 
 /**
@@ -64,14 +76,23 @@ object ShortcutPins {
  *   made equal to what the layout holds, so a removed shortcut is unpinned and the app knows.
  * - When an app changes its shortcuts (a new name or icon, one turned off), they're loaded again:
  *   a shortcut turned off shows grey.
+ * - A shortcut the system no longer has, even after being asked to pin it again (its app was
+ *   uninstalled or its data cleared: the system deletes the app's shortcuts and their pins), is
+ *   taken off the grid pages with [edit], as One UI and Launcher3 do. It could never come back, and
+ *   left in the layout it would keep its cell (and its page) without showing. Only a profile that
+ *   can be read counts: a locked or paused one's shortcuts stay. A shortcut a pin request is still
+ *   adding ([whilePinning]) isn't taken off before the system has pinned it.
  *
- * The system is only asked off the main thread, one update at a time. Nothing is unpinned while
- * part of the saved layout couldn't be read ([HomeLayout.loadFailed]): it may hold some.
+ * The system is only asked off the main thread, one update at a time; the layout is only changed
+ * on [scope] (the main thread in the app). Nothing is unpinned or taken off while part of the
+ * saved layout couldn't be read ([HomeLayout.loadFailed]): it may hold some.
  */
 class PinnedShortcuts internal constructor(
     private val layout: StateFlow<HomeLayout>,
     private val source: Source,
-    scope: CoroutineScope,
+    private val scope: CoroutineScope,
+    /** Changes the saved layout (LayoutStore.update in the app). */
+    private val edit: ((HomeLayout) -> HomeLayout) -> Unit,
     worker: CoroutineDispatcher = Dispatchers.IO,
 ) {
 
@@ -103,6 +124,13 @@ class PinnedShortcuts internal constructor(
 
     private val updates = Channel<Unit>(Channel.CONFLATED)
 
+    /**
+     * Refs a pin request is adding ([whilePinning]) that the system hasn't been seen pinning yet.
+     * The request saves its item in the layout before the app's shortcut exists in the system, so
+     * until then a missing shortcut isn't a gone one.
+     */
+    private val adding: MutableSet<String> = ConcurrentHashMap.newKeySet()
+
     init {
         scope.launch(worker) {
             for (request in updates) update()
@@ -120,13 +148,27 @@ class PinnedShortcuts internal constructor(
         updates.trySend(Unit)
     }
 
-    private fun update() {
-        if (!source.canRead()) return
-        sync()
-        load()
+    /**
+     * Runs [place], a pin request for the shortcut [ref]: it saves the item in the layout, then
+     * has the app's request accepted (see PinFlow), and says whether it was. Until the system is
+     * seen pinning [ref], it isn't taken for a gone shortcut (its item is saved before the
+     * shortcut exists). Refreshes afterwards. Call on the main thread.
+     */
+    fun whilePinning(ref: String, place: () -> Boolean): Boolean {
+        adding += ref
+        var accepted = false
+        try {
+            accepted = place()
+        } finally {
+            // Refused: PinFlow took the item out again.
+            if (!accepted) adding -= ref
+            refresh()
+        }
+        return accepted
     }
 
-    private fun sync() {
+    private fun update() {
+        if (!source.canRead()) return
         val pinned = HashMap<PinKey, Set<String>>()
         val readable = HashSet<Long>()
         source.profiles().forEach { serial ->
@@ -137,25 +179,47 @@ class PinnedShortcuts internal constructor(
         // The layout is read after the system: a new shortcut is saved in the layout before its pin
         // is accepted (see PinRequestActivity), so any pin seen above is in this layout already.
         val now = layout.value
-        if (now.loadFailed) return
+        if (!now.loadFailed) sync(now, pinned, readable)
+        val missing = load(now, readable)
+        // Not pinned even though sync just asked for them (or deleted since the pins were read):
+        // the system no longer has them. A pin request still adding one isn't done yet.
+        val gone = missing.filterTo(HashSet()) { it !in adding }
+        if (gone.isNotEmpty() && !now.loadFailed) {
+            // On the main thread, after the layout changes made there; a pin request for the same
+            // shortcut that started meanwhile keeps it.
+            scope.launch { edit { l -> ShortcutPins.withoutGone(l, gone.filterTo(HashSet()) { it !in adding }) } }
+        }
+    }
+
+    private fun sync(now: HomeLayout, pinned: Map<PinKey, Set<String>>, readable: Set<Long>) {
         ShortcutPins.changes(ShortcutPins.wanted(now), pinned, readable).forEach { (key, ids) ->
             source.pin(key.packageName, ids, key.userSerial)
         }
     }
 
-    private fun load() {
+    /**
+     * Loads [now]'s shortcuts for the home screen. Returns the refs a profile in [readable] didn't
+     * return: ones that aren't pinned.
+     */
+    private fun load(now: HomeLayout, readable: Set<Long>): Set<String> {
         val before = _state.value
         val out = HashMap<String, PinnedShortcut>()
-        ShortcutPins.wanted(layout.value).forEach { (key, ids) ->
+        val missing = HashSet<String>()
+        ShortcutPins.wanted(now).forEach { (key, ids) ->
             val loaded = source.load(key.packageName, ids, key.userSerial)
             if (loaded == null) {
                 // Can't be read now (a paused work profile): keep showing what was there.
                 ids.forEach { id -> val ref = Refs.shortcut(key.packageName, id, key.userSerial); before[ref]?.let { out[ref] = it } }
             } else {
                 loaded.forEach { out[it.ref] = it }
+                adding -= loaded.mapTo(HashSet()) { it.ref }
+                if (key.userSerial in readable) {
+                    ids.forEach { id -> Refs.shortcut(key.packageName, id, key.userSerial).takeIf { it !in out }?.let { missing += it } }
+                }
             }
         }
         _state.value = out
+        return missing
     }
 
     private class Instance(val context: Context, val shortcuts: PinnedShortcuts)
@@ -173,7 +237,8 @@ class PinnedShortcuts internal constructor(
             return synchronized(this) {
                 instance?.takeIf { it.context === app }?.shortcuts ?: run {
                     val graph = LauncherGraph.get(app)
-                    PinnedShortcuts(graph.layout.state, SystemSource(app), graph.scope).also { instance = Instance(app, it) }
+                    PinnedShortcuts(graph.layout.state, SystemSource(app), graph.scope, graph.layout::update)
+                        .also { instance = Instance(app, it) }
                 }
             }
         }

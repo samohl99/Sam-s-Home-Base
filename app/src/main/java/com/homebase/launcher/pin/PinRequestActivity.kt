@@ -111,8 +111,11 @@ class PinRequestActivity : ComponentActivity() {
             return
         }
         val ref = Refs.shortcut(info.`package`, info.id, userSerial(info.userHandle))
-        val accepted = PinFlow.placeThenAccept(graph.layout, ref, 1, 1, placeContext()) { request.accept() }
-        if (accepted) PinnedShortcuts.get(this).refresh()
+        // Marked as being added first: its item is saved before the app's shortcut exists in the
+        // system, and mustn't be taken for a gone one meanwhile. Loaded for the home screen after.
+        PinnedShortcuts.get(this).whilePinning(ref) {
+            PinFlow.placeThenAccept(graph.layout, ref, 1, 1, placeContext()) { request.accept() }
+        }
         finish()
     }
 

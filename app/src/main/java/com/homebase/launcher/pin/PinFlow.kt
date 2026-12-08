@@ -18,7 +18,9 @@ internal object PinFlow {
      *
      * Saving first means the item is in the layout before the system pins it: the pin sync
      * (PinnedShortcuts reads the system's pins, then the layout) and the widget clean-up (which
-     * frees ids the layout doesn't use) can never undo it. When [accept] says no (the app withdrew
+     * frees ids the layout doesn't use) can never undo it. For a shortcut, run this inside
+     * PinnedShortcuts.whilePinning: until the system pins it, its saved item has no shortcut in
+     * the system and would otherwise be taken for a gone one. When [accept] says no (the app withdrew
      * its request meanwhile), the item is taken out again. A shortcut already on the grid pages
      * isn't placed twice, but the request is still accepted. Returns whether it was accepted.
      */
