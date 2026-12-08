@@ -5,7 +5,6 @@ import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
-import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.gestures.awaitEachGesture
 import androidx.compose.foundation.gestures.awaitFirstDown
@@ -49,7 +48,6 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
-import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.input.pointer.pointerInput
@@ -76,6 +74,7 @@ import com.homebase.launcher.ui.HomeModel
 import com.homebase.launcher.ui.HomeUiState
 import com.homebase.launcher.ui.PickPurpose
 import com.homebase.launcher.ui.SheetRequest
+import com.homebase.launcher.ui.components.CheckCircle
 import com.homebase.launcher.ui.drawer.AppSearch
 import com.homebase.launcher.ui.popup.OneUiEaseOut
 import com.homebase.launcher.ui.popup.PopupColors
@@ -84,7 +83,6 @@ import com.homebase.launcher.ui.popup.popupColors
 /** Sizes of the One UI app picker grid. */
 private val SheetCorner = 26.dp
 private val PickerIconSize = 54.dp
-private val CheckSize = 22.dp
 private const val Columns = 4
 
 /**
@@ -132,31 +130,6 @@ fun AppPickerSheet(request: SheetRequest.PickApp, model: HomeModel, ui: HomeUiSt
                 is PickPurpose.FolderAdd -> actions.folderAdd(purpose.folderId, listOf(app.key))
             }
         },
-    )
-}
-
-/**
- * The app menu's "Select": tick apps ([initiallySelected] already ticked) and create a folder
- * of them. "Create folder" needs at least two apps.
- */
-@Composable
-fun SelectAppsSheet(
-    apps: List<AppEntry>,
-    initiallySelected: String,
-    onDismiss: () -> Unit,
-    onCreateFolder: (List<String>) -> Unit,
-    modifier: Modifier = Modifier,
-) {
-    AppGridSheet(
-        title = stringResource(R.string.popup_picker_select),
-        apps = apps,
-        onDismiss = onDismiss,
-        modifier = modifier,
-        multiSelect = true,
-        initialSelection = listOf(initiallySelected),
-        confirmLabel = R.string.popup_picker_create_folder,
-        minSelection = 2,
-        onConfirm = onCreateFolder,
     )
 }
 
@@ -407,23 +380,6 @@ private fun PickerCell(app: AppEntry, colors: PopupColors, multiSelect: Boolean,
             textAlign = TextAlign.Center,
             maxLines = 1,
             overflow = TextOverflow.Ellipsis,
-        )
-    }
-}
-
-/** One UI's selection circle: hollow when off, filled blue with a white tick when on. */
-@Composable
-fun CheckCircle(checked: Boolean, colors: PopupColors, modifier: Modifier = Modifier) {
-    val base = modifier.size(CheckSize).clip(CircleShape)
-    if (checked) {
-        Box(base.background(colors.accent), contentAlignment = Alignment.Center) {
-            Icon(painterResource(R.drawable.ic_popup_check), contentDescription = null, tint = Color.White, modifier = Modifier.size(16.dp))
-        }
-    } else {
-        Box(
-            base
-                .background(if (colors.isDark) Color(0xFF2C2C2E) else Color.White)
-                .border(1.5.dp, if (colors.isDark) Color(0xFF8E8E93) else Color(0xFFB4B4B8), CircleShape),
         )
     }
 }

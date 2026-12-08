@@ -56,6 +56,8 @@ import androidx.compose.ui.semantics.onLongClick
 import androidx.compose.ui.semantics.role
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.semantics.stateDescription
+import androidx.compose.ui.semantics.toggleableState
+import androidx.compose.ui.state.ToggleableState
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
@@ -65,10 +67,12 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.homebase.launcher.data.AppEntry
 import com.homebase.launcher.data.BadgeStyle
+import com.homebase.launcher.ui.components.CheckCircle
 import com.homebase.launcher.ui.components.IconBadge
 import com.homebase.launcher.ui.components.PausedIconFilter
 import com.homebase.launcher.ui.components.itemStateDescription
 import com.homebase.launcher.ui.gestures.LocalTouchClaims
+import com.homebase.launcher.ui.popup.popupColors
 import kotlin.math.PI
 import kotlin.math.abs
 import kotlin.math.cos
@@ -82,6 +86,10 @@ import kotlin.math.roundToInt
  * left alone so the pager and the home screen's swipes (drawer, notifications) still get them.
  *
  * App bounds passed to the callbacks are in window coordinates.
+ *
+ * In selection mode ([isSelected] not null, it says which apps are ticked) every app has a check
+ * circle, a tap calls [onAppClick] (which ticks or unticks it) and a long press does nothing; the
+ * ring still spins.
  */
 @Composable
 fun OrbitRing(
@@ -96,6 +104,7 @@ fun OrbitRing(
     badgeStyle: BadgeStyle = BadgeStyle.NUMBER,
     dragPreview: RingDragPreview? = null,
     probe: RingProbe? = null,
+    isSelected: ((AppEntry) -> Boolean)? = null,
 ) {
     val scope = rememberCoroutineScope()
     val claims = LocalTouchClaims.current
@@ -108,6 +117,8 @@ fun OrbitRing(
     val currentClick by rememberUpdatedState(onAppClick)
     val currentLongClick by rememberUpdatedState(onAppLongClick)
     val currentFrontChanged by rememberUpdatedState(onFrontChanged)
+    val selecting = isSelected != null
+    val currentSelecting by rememberUpdatedState(selecting)
 
     val iconMaxDp = config.iconSize * config.frontScale
     val itemWidthDp = iconMaxDp * 1.45f
@@ -185,7 +196,8 @@ fun OrbitRing(
                             Outcome.Tap -> if (hit >= 0) click(hit) else if (wasSpinning) release(0f)
                             Outcome.LongPress -> {
                                 pressed = -1
-                                longClick(hit)
+                                // Selecting: a long press neither opens the menu nor picks the app up.
+                                if (!currentSelecting) longClick(hit)
                                 consumeUntilUp()
                             }
                             Outcome.Drag -> {
@@ -221,6 +233,7 @@ fun OrbitRing(
                 key(app.key) {
                     val badge = badgeFor(app)
                     val itemState = itemStateDescription(badge, badgeStyle, app.paused)
+                    val selected = isSelected?.invoke(app)
                     RingItem(
                         app = app,
                         iconSizeDp = iconMaxDp,
@@ -228,6 +241,7 @@ fun OrbitRing(
                         pressed = pressed == index,
                         badge = badge,
                         badgeStyle = badgeStyle,
+                        selected = selected,
                         labelAlpha = {
                             holder.geometry?.let { g ->
                                 val turn = turnOf(index)
@@ -239,9 +253,14 @@ fun OrbitRing(
                             .semantics(mergeDescendants = true) {
                                 contentDescription = app.label
                                 if (itemState != null) stateDescription = itemState
-                                role = Role.Button
                                 onClick { click(index); true }
-                                onLongClick { longClick(index); true }
+                                if (selected != null) {
+                                    role = Role.Checkbox
+                                    toggleableState = ToggleableState(selected)
+                                } else {
+                                    role = Role.Button
+                                    onLongClick { longClick(index); true }
+                                }
                             },
                     )
                 }
@@ -337,6 +356,7 @@ private fun RingItem(
     modifier: Modifier = Modifier,
     badge: Int = 0,
     badgeStyle: BadgeStyle = BadgeStyle.NUMBER,
+    selected: Boolean? = null,
 ) {
     val pressScale by animateFloatAsState(if (pressed) 0.9f else 1f, label = "press")
     Column(modifier.width(itemWidthDp), horizontalAlignment = Alignment.CenterHorizontally) {
@@ -355,6 +375,9 @@ private fun RingItem(
                 modifier = Modifier.fillMaxSize(),
             )
             if (badge > 0) IconBadge(badge, badgeStyle, Modifier.align(Alignment.TopEnd).offset(x = 4.dp, y = (-4).dp))
+            if (selected != null) {
+                CheckCircle(selected, popupColors(), Modifier.align(Alignment.TopStart).offset(x = (-4).dp, y = (-4).dp))
+            }
         }
         Spacer(Modifier.height(LabelGap))
         Text(

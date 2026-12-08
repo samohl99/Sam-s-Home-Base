@@ -1,14 +1,12 @@
 package com.homebase.launcher.ui.popup
 
 import androidx.compose.ui.geometry.Rect
-import androidx.compose.ui.test.hasSetTextAction
 import androidx.compose.ui.test.junit4.createComposeRule
 import androidx.compose.ui.test.longClick
 import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.onRoot
 import androidx.compose.ui.test.performClick
-import androidx.compose.ui.test.performTextInput
 import androidx.compose.ui.test.performTouchInput
 import com.homebase.launcher.testing.Fixtures
 import com.homebase.launcher.testing.saveAs
@@ -36,13 +34,15 @@ class SelectToFolderTest {
     @get:Rule
     val compose = createComposeRule()
 
+    /**
+     * "Select" in the open menu, then ticks [more] where they are on screen (selection mode, like
+     * One UI; this used to search for them in a picker sheet) and taps "Create folder".
+     */
     private fun selectAndCreate(vararg more: String) {
         compose.onNodeWithText("Select").performClick()
         compose.waitForIdle()
         more.forEach { label ->
-            compose.onNode(hasSetTextAction()).performTextInput(label)
-            compose.waitForIdle()
-            compose.onNode(pickerCell(label)).performClick()
+            compose.onNodeWithContentDescription(label).performClick()
             compose.waitForIdle()
         }
         compose.onNodeWithText("${more.size + 1} selected").assertExists()
@@ -59,7 +59,7 @@ class SelectToFolderTest {
         HomeHarness(compose, actions).apply { show() }
         compose.onNodeWithContentDescription("A1").performTouchInput { longClick(center) }
         compose.waitForIdle()
-        selectAndCreate("A3")
+        selectAndCreate("A2")
 
         assertTrue(actions.calls.any { it.startsWith("folderCreateFromSelection:") })
         assertNull(ShadowToast.getTextOfLatestToast())
@@ -82,18 +82,25 @@ class SelectToFolderTest {
         assertEquals("No hay espacio en la pantalla Inicio", ShadowToast.getTextOfLatestToast())
     }
 
+    // The apps are now ticked inside the open folder (selection mode), and the Apps screen's
+    // selection makes its folder "from the Apps screen" (ItemSource.Drawer): the same place as
+    // when it was made from the folder's app, as the folder is one of the Apps screen's.
     @Test
     fun insideAnAppsScreenFolder_makesTheFolderInTheAppsScreen_andTakesTheAppsOut() {
         val actions = FakeHomeActions()
         val h = HomeHarness(compose, actions).apply { show() }
         val c1 = Fixtures.others[0]
         val c2 = Fixtures.others[1]
-        val anchor = Rect(200f, 600f, 358f, 758f)
-        h.runOnUi { h.ui.popup = AppPopupRequest(c1, anchor, ItemSource.InFolder(Fixtures.folder.id)) }
+        h.runOnUi { h.ui.drawer.open(h.scope) }
+        h.runOnUi { h.ui.folder = FolderRequest(Fixtures.folder.id, Rect(200f, 600f, 358f, 758f), ItemSource.Drawer) }
+        compose.onNodeWithContentDescription("C1").performTouchInput { longClick(center) }
+        compose.waitForIdle()
+        assertEquals(ItemSource.InFolder(Fixtures.folder.id), h.ui.popup?.source)
+        val anchor = h.ui.popup!!.anchor
         selectAndCreate("C2")
         compose.onRoot().saveAs("select_folder_in_apps_screen")
 
-        assertTrue("folderCreateFromSelection:Folder:${c1.key},${c2.key}:${ItemSource.InFolder(Fixtures.folder.id)}" in actions.calls)
+        assertTrue("folderCreateFromSelection:Folder:${c1.key},${c2.key}:${ItemSource.Drawer}" in actions.calls)
         val layout = actions.layout
         val made = layout.folders.getValue(FakeHomeActions.NEW_FOLDER)
         assertEquals(listOf(c1.key, c2.key), made.keys)

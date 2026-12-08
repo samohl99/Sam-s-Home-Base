@@ -33,10 +33,8 @@ import androidx.compose.runtime.Immutable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.key
-import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.produceState
 import androidx.compose.runtime.remember
-import androidx.compose.runtime.setValue
 import androidx.compose.runtime.snapshotFlow
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -71,21 +69,21 @@ import androidx.compose.ui.unit.Constraints
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.em
 import androidx.compose.ui.unit.sp
+import com.homebase.launcher.LayoutOps
 import com.homebase.launcher.R
 import com.homebase.launcher.data.AppEntry
 import com.homebase.launcher.data.ShortcutOrder
 import com.homebase.launcher.ui.AppPopupRequest
-import com.homebase.launcher.ui.FolderRequest
 import com.homebase.launcher.ui.GridContent
 import com.homebase.launcher.ui.HomeActions
 import com.homebase.launcher.ui.HomeModel
 import com.homebase.launcher.ui.HomeUiState
 import com.homebase.launcher.ui.ItemSource
 import com.homebase.launcher.ui.PickPurpose
+import com.homebase.launcher.ui.SelectSurface
 import com.homebase.launcher.ui.SheetRequest
 import com.homebase.launcher.ui.WidgetTarget
 import com.homebase.launcher.ui.components.ShortcutIconImage
-import com.homebase.launcher.ui.picker.SelectAppsSheet
 import kotlin.math.roundToInt
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.first
@@ -205,6 +203,9 @@ private fun PinnedShortcutPopupContent(
  * The long-press menu of an app, One UI 8 style: a frosted rounded card above the icon (below
  * when there's no room) with the app's shortcuts on top and a row of buttons underneath, over a
  * light dim that leaves the pressed icon showing.
+ *
+ * "Select" closes it and puts the screen the app is on into selection mode, with this app ticked
+ * (see [selectionSurfaceOf]).
  */
 @Composable
 private fun AppPopupContent(
@@ -215,12 +216,6 @@ private fun AppPopupContent(
     progress: () -> Float,
 ) {
     val app = request.app
-    var selecting by remember { mutableStateOf(false) }
-    if (selecting) {
-        SelectForFolder(request, model, ui, actions, progress)
-        return
-    }
-
     val context = LocalContext.current
     val colors = popupColors()
     val iconPx = with(LocalDensity.current) { ShortcutIconSize.roundToPx() }
@@ -237,10 +232,6 @@ private fun AppPopupContent(
     val noSpace = stringResource(R.string.popup_no_space)
 
     fun choose(option: PopupOption) {
-        if (option == PopupOption.SELECT) {
-            selecting = true
-            return
-        }
         ui.popup = null
         val source = request.source
         when (option) {
@@ -263,7 +254,8 @@ private fun AppPopupContent(
             PopupOption.REMOVE_FROM_FOLDER -> if (source is ItemSource.InFolder) actions.folderRemove(source.folderId, app.key)
             PopupOption.ADD_TO_HOME -> if (actions.gridAdd(app.key) == null) Toast.makeText(context, noSpace, Toast.LENGTH_SHORT).show()
             PopupOption.UNINSTALL -> actions.uninstall(app)
-            PopupOption.SELECT -> Unit
+            // In place, like One UI: the icons where they are get check circles.
+            PopupOption.SELECT -> ui.startSelection(selectionSurfaceOf(source, model), app.key, source, request.anchor)
         }
     }
 
@@ -292,34 +284,11 @@ private fun AppPopupContent(
 }
 
 /**
- * "Select": pick apps (this one ticked already) and put them in a new folder, which then opens.
- * From the Apps screen (or one of its folders) the folder goes there, else to the widget page;
- * with no room there nothing is made and One UI's "no space" message shows.
+ * The screen "Select" puts into selection mode for an app at [source]: the Apps screen for its
+ * apps and its folders' apps, else Home.
  */
-@Composable
-private fun SelectForFolder(request: AppPopupRequest, model: HomeModel, ui: HomeUiState, actions: HomeActions, progress: () -> Float) {
-    val context = LocalContext.current
-    val folderName = stringResource(R.string.popup_folder_name)
-    val noSpace = stringResource(R.string.popup_no_space)
-    val hidden = model.settings.hiddenApps
-    val apps = remember(model.apps, hidden) { model.apps.filter { it.key !in hidden } }
-    SelectAppsSheet(
-        apps = apps,
-        initiallySelected = request.app.key,
-        onDismiss = { ui.popup = null },
-        onCreateFolder = { keys ->
-            ui.popup = null
-            val created = actions.folderCreateFromSelection(folderName, keys, request.source)
-            if (created == null) {
-                Toast.makeText(context, noSpace, Toast.LENGTH_SHORT).show()
-            } else {
-                val where = created.gridItemId?.let { ItemSource.Grid(it) } ?: ItemSource.Drawer
-                ui.folder = FolderRequest(created.folderId, request.anchor, where)
-            }
-        },
-        modifier = Modifier.graphicsLayer { alpha = progress() },
-    )
-}
+internal fun selectionSurfaceOf(source: ItemSource, model: HomeModel): SelectSurface =
+    if (LayoutOps.inAppsScreen(model.layout, source)) SelectSurface.APPS else SelectSurface.HOME
 
 private fun loadExtras(actions: HomeActions, app: AppEntry, iconPx: Int): PopupExtras {
     val shortcuts = actions.shortcutsFor(app).take(ShortcutOrder.MAX_SHORTCUTS).map { s ->

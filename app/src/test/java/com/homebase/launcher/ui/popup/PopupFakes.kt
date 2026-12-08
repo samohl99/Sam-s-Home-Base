@@ -144,6 +144,10 @@ class FakeHomeActions(
         calls += "folderRemove:$folderId:$key"
         layout = LayoutOps.folderRemove(layout, folderId, key)
     }
+    override fun folderRemoveApps(folderId: String, keys: Set<String>) {
+        calls += "folderRemoveApps:$folderId:${keys.joinToString(",")}"
+        layout = LayoutOps.folderRemoveApps(layout, folderId, keys)
+    }
     override fun folderDelete(folderId: String) {
         calls += "folderDelete:$folderId"
         layout = LayoutOps.folderDelete(layout, folderId)

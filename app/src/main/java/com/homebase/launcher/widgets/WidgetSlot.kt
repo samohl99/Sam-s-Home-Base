@@ -60,7 +60,8 @@ fun WidgetSlot(model: HomeModel, ui: HomeUiState, actions: HomeActions, modifier
     ) {
         if (id == null) {
             EmptySlot(
-                onClick = { ui.sheet = SheetRequest.Widgets(WidgetTarget.SLOT) },
+                // In selection mode taps only tick apps.
+                onClick = { if (ui.selection == null) ui.sheet = SheetRequest.Widgets(WidgetTarget.SLOT) },
                 onLongClick = { if (ui.dnd.allowsLongPress()) ui.editMode = true },
             )
         } else {

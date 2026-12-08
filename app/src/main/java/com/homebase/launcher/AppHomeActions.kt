@@ -51,6 +51,7 @@ class AppHomeActions(
     override fun folderSetColor(folderId: String, color: Int) = viewModel.folderSetColor(folderId, color)
     override fun folderAdd(folderId: String, keys: List<String>) = viewModel.folderAdd(folderId, keys)
     override fun folderRemove(folderId: String, key: String) = viewModel.folderRemove(folderId, key)
+    override fun folderRemoveApps(folderId: String, keys: Set<String>) = viewModel.folderRemoveApps(folderId, keys)
     override fun folderDelete(folderId: String) = viewModel.folderDelete(folderId)
 
     // ---- Apps screen ----

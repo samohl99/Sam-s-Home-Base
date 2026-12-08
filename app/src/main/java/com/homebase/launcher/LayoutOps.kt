@@ -317,12 +317,21 @@ internal object LayoutOps {
      * takes its place (like One UI). Out of an Apps screen folder the app shows on its own again,
      * at the end of the Apps screen.
      */
-    fun folderRemove(l: HomeLayout, folderId: String, key: String): HomeLayout {
+    fun folderRemove(l: HomeLayout, folderId: String, key: String): HomeLayout = folderRemoveApps(l, folderId, setOf(key))
+
+    /**
+     * [keys] taken out of folder [folderId] in one go (selection mode's Remove). A folder left with
+     * one app is dissolved and that app takes its place; one left with none goes, with its places
+     * (on Home its apps were only shortcuts). Out of an Apps screen folder the apps show on their
+     * own again, at the end of the Apps screen.
+     */
+    fun folderRemoveApps(l: HomeLayout, folderId: String, keys: Set<String>): HomeLayout {
         val folder = l.folders[folderId] ?: return l
-        if (key !in folder.keys) return l
+        val removed = folder.keys.filter { it in keys }
+        if (removed.isEmpty()) return l
         val wasInAppsScreen = folderId in l.drawerFolderIds
-        val out = withoutApps(l, folderId, setOf(key))
-        return if (wasInAppsScreen) listInAppsScreen(out, listOf(key)) else out
+        val out = withoutApps(l, folderId, keys)
+        return if (wasInAppsScreen) listInAppsScreen(out, removed) else out
     }
 
     /**

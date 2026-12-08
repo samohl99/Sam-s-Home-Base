@@ -2,6 +2,8 @@ package com.homebase.launcher.ui.popup
 
 import androidx.compose.ui.geometry.Rect
 import androidx.compose.ui.test.assertCountEquals
+import androidx.compose.ui.test.assertIsOff
+import androidx.compose.ui.test.assertIsOn
 import androidx.compose.ui.test.click
 import androidx.compose.ui.test.hasText
 import androidx.compose.ui.test.junit4.createComposeRule
@@ -248,28 +250,36 @@ class AppPopupTest {
         assertNull(h.ui.popup)
     }
 
+    // "Select" used to open a full-screen picker sheet; like One UI it now ticks the apps in place
+    // (selection mode, see SelectionModeTest), so the apps are ticked on the ring itself.
     @Test
-    fun select_makesAFolderOfTheTickedApps_andOpensIt() {
+    fun select_ticksAppsInPlace_andCreateFolderMakesAFolderOfThem_andOpensIt() {
         val actions = ringWithRoom()
         val h = HomeHarness(compose, actions).apply { show() }
         h.longPress("A1")
         val anchor = h.ui.popup!!.anchor
         compose.onNodeWithText("Select").performClick()
         compose.waitForIdle()
+        assertNull(h.ui.popup)
+        assertNull(h.ui.sheet) // no picker
+        compose.onNodeWithContentDescription("A1").assertIsOn()
+        compose.onNodeWithContentDescription("A2").assertIsOff()
         compose.onNodeWithText("1 selected").assertExists()
         compose.onNode(hasText("Create folder")).performClick() // needs two apps: nothing happens yet
         compose.waitForIdle()
         assertFalse(actions.calls.any { it.startsWith("folderCreate") })
 
-        compose.onNode(pickerCell("A3")).performClick()
+        compose.onNodeWithContentDescription("A2").performClick()
         compose.waitForIdle()
+        compose.onNodeWithContentDescription("A2").assertIsOn()
         compose.onNodeWithText("2 selected").assertExists()
-        compose.onRoot().saveAs("popup_4_select_sheet")
+        assertTrue(actions.launched.isEmpty())
+        compose.onRoot().saveAs("popup_4_select_in_place")
 
         compose.onNodeWithText("Create folder").performClick()
         compose.waitForIdle()
-        assertTrue("folderCreateFromSelection:Folder:${a1.key},${Fixtures.ringA[2].key}:${ItemSource.Ring(0)}" in actions.calls)
-        assertNull(h.ui.popup)
+        assertTrue("folderCreateFromSelection:Folder:${a1.key},${Fixtures.ringA[1].key}:${ItemSource.Ring(0)}" in actions.calls)
+        assertNull(h.ui.selection)
         // From a ring the folder goes to the widget page (the ring keeps its apps: One UI lets Home
         // show an app twice), and it opens as that page's item.
         val item = actions.layout.gridItems.single { it.ref == FakeHomeActions.NEW_FOLDER }

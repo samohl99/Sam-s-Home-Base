@@ -79,6 +79,7 @@ import com.homebase.launcher.ui.HomeActions
 import com.homebase.launcher.ui.HomeModel
 import com.homebase.launcher.ui.HomeUiState
 import com.homebase.launcher.ui.ItemSource
+import com.homebase.launcher.ui.SelectSurface
 import com.homebase.launcher.ui.components.HomeDimens
 import com.homebase.launcher.ui.dnd.DragItem
 import com.homebase.launcher.ui.home.PageIndicator
@@ -92,6 +93,10 @@ import kotlin.math.abs
  * and at the bottom the search pill with the microphone and More options (Sort, Clean up pages,
  * Settings). Swipe down anywhere to close it; tap an app to open it, long press for its menu and
  * then drag to rearrange (custom order) or drop it on another app to make a folder.
+ *
+ * "Select" in an app's menu puts it into selection mode ([HomeUiState.selection] on the Apps
+ * screen): apps get check circles and a tap ticks them, while the search pill, rearranging and
+ * swiping down to close are off; the selection bar at the top acts on them.
  *
  * Always called by the home screen: while closed it keeps only its state (page, search field,
  * drag, voice search) and the search index, and composes nothing on screen, so it reopens on the
@@ -193,6 +198,8 @@ internal fun AppsScreen(
             state.pendingOrder = null
             if (!state.voicePending) state.closeSearch()
             drag.cancel()
+            // Selection mode on the Apps screen ends with it.
+            if (ui.selection?.surface == SelectSurface.APPS) ui.selection = null
         }
     }
 
@@ -213,14 +220,16 @@ internal fun AppsScreen(
     val searchFade = animateFloatAsState(if (state.searching) 1f else 0f, tween(220), label = "search")
     // While an app is held with "Add to Home" showing at the top, the pages shrink a little towards
     // the bottom so that bar covers none of their icons.
-    val makeRoom = animateFloatAsState(if (ui.dnd.drawerApp != null) 1f else 0f, tween(200), label = "addToHomeRoom")
+    // Selection mode's bar sits there too.
+    val selection = ui.selection?.takeIf { it.surface == SelectSurface.APPS }
+    val makeRoom = animateFloatAsState(if (ui.dnd.drawerApp != null || selection != null) 1f else 0f, tween(200), label = "addToHomeRoom")
     val pagesShown by remember { derivedStateOf { searchFade.value < 1f } }
     val resultsShown by remember { derivedStateOf { searchFade.value > 0f } }
     val dim = if (blur) DrawerDimens.DimWithBlur else DrawerDimens.DimWithoutBlur
     val rise = with(density) { DrawerDimens.Rise.toPx() }
 
     val folderName = stringResource(R.string.drawer_new_folder)
-    val dragAllowed = model.drawerSort == DrawerSort.CUSTOM && !state.searching && state.menu == null && !model.loading
+    val dragAllowed = model.drawerSort == DrawerSort.CUSTOM && !state.searching && state.menu == null && !model.loading && selection == null
     SideEffect {
         drag.items = items
         drag.actions = actions
@@ -233,6 +242,15 @@ internal fun AppsScreen(
     fun closeSearch() {
         focusManager.clearFocus()
         state.closeSearch()
+    }
+
+    // Selecting happens on the pages: the search and the More options menu close.
+    val selecting = selection != null
+    LaunchedEffect(selecting) {
+        if (selecting) {
+            state.menu = null
+            if (state.searching) closeSearch()
+        }
     }
 
     LaunchedEffect(state.focusSearch) {
@@ -266,7 +284,7 @@ internal fun AppsScreen(
             .drawerCloseGesture(
                 enabled = {
                     val s = currentState
-                    ui.drawer.isOpen && !s.searching && s.menu == null && !drag.isDragging && !ui.hasOverlay
+                    ui.drawer.isOpen && !s.searching && s.menu == null && !drag.isDragging && !ui.hasOverlay && ui.selection == null
                 },
                 onDrag = { dy, travel -> ui.drawer.dragBy(-dy / travel) },
                 onEnd = { velocityY, travel -> ui.drawer.release(scope, -velocityY / travel) },
@@ -331,6 +349,7 @@ internal fun AppsScreen(
                             if (!dragAllowed) ui.dnd.arm(DragItem.App(app), ItemSource.Drawer, bounds)
                         },
                         onFolderClick = { folder, bounds -> ui.folder = FolderRequest(folder.id, bounds, ItemSource.Drawer) },
+                        selection = selection,
                         modifier = Modifier
                             .fillMaxSize()
                             .onGloballyPositioned { drag.pagesCoordinates = it }
@@ -383,7 +402,7 @@ internal fun AppsScreen(
             )
         }
 
-        DrawerSearchBar(
+        if (!selecting) DrawerSearchBar(
             searching = state.searching,
             query = state.query,
             focusRequester = focusRequester,

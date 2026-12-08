@@ -3,6 +3,7 @@ package com.homebase.launcher.ui.components
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
+import androidx.compose.foundation.border
 import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -13,6 +14,7 @@ import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.material3.Icon
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
@@ -22,6 +24,7 @@ import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Rect
 import androidx.compose.ui.graphics.Color
@@ -35,6 +38,7 @@ import androidx.compose.ui.layout.LayoutCoordinates
 import androidx.compose.ui.layout.boundsInWindow
 import androidx.compose.ui.layout.onGloballyPositioned
 import androidx.compose.ui.platform.LocalHapticFeedback
+import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.pluralStringResource
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.Role
@@ -44,6 +48,8 @@ import androidx.compose.ui.semantics.onLongClick
 import androidx.compose.ui.semantics.role
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.semantics.stateDescription
+import androidx.compose.ui.semantics.toggleableState
+import androidx.compose.ui.state.ToggleableState
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
@@ -56,6 +62,8 @@ import com.homebase.launcher.data.AppEntry
 import com.homebase.launcher.data.BadgeStyle
 import com.homebase.launcher.ui.gestures.LocalTouchClaims
 import com.homebase.launcher.ui.gestures.claimsLongPress
+import com.homebase.launcher.ui.popup.PopupColors
+import com.homebase.launcher.ui.popup.popupColors
 
 /** One UI home screen sizes, measured from Galaxy screenshots (S26+, 384dp wide). */
 object HomeDimens {
@@ -101,7 +109,8 @@ fun itemStateDescription(badge: Int, badgeStyle: BadgeStyle, paused: Boolean = f
 /**
  * An app as One UI shows it: icon, optional label underneath and a notification badge; grey
  * while it's paused. Tap opens it, long press opens its menu. Callbacks get the icon's bounds in
- * window coordinates.
+ * window coordinates. In selection mode ([selected] not null) it has a check circle, and a tap
+ * ([onClick]) ticks or unticks it; a long press does nothing.
  */
 @Composable
 fun AppIcon(
@@ -114,6 +123,7 @@ fun AppIcon(
     labelStyle: TextStyle = HomeLabelStyle,
     badge: Int = 0,
     badgeStyle: BadgeStyle = BadgeStyle.NUMBER,
+    selected: Boolean? = null,
 ) {
     LauncherItem(
         label = app.label,
@@ -126,6 +136,7 @@ fun AppIcon(
         badge = badge,
         badgeStyle = badgeStyle,
         paused = app.paused,
+        selected = selected,
     ) {
         Image(
             app.icon,
@@ -140,6 +151,10 @@ fun AppIcon(
  * Any home item with an icon and a label (apps, folders): press feedback, tap, long press with
  * haptics, a badge, accessibility (name, badge and [paused] state), and the icon's window bounds
  * for animations and menus. [icon] draws the icon itself, grey when [paused].
+ *
+ * In selection mode ([selected] not null) a check circle sits on the icon's top-left corner,
+ * filled when [selected]; the item is a checkbox for TalkBack, a tap calls [onClick] (which
+ * ticks or unticks it) and a long press does nothing.
  */
 @Composable
 fun LauncherItem(
@@ -153,6 +168,7 @@ fun LauncherItem(
     badge: Int = 0,
     badgeStyle: BadgeStyle = BadgeStyle.NUMBER,
     paused: Boolean = false,
+    selected: Boolean? = null,
     icon: @Composable () -> Unit,
 ) {
     val haptics = LocalHapticFeedback.current
@@ -161,7 +177,8 @@ fun LauncherItem(
     var pressed by remember { mutableStateOf(false) }
     val pressScale by animateFloatAsState(if (pressed) 0.9f else 1f, label = "press")
     val currentClick by rememberUpdatedState(onClick)
-    val currentLongClick by rememberUpdatedState(onLongClick)
+    // No long press while selecting.
+    val currentLongClick by rememberUpdatedState(onLongClick.takeIf { selected == null })
     val state = itemStateDescription(badge, badgeStyle, paused)
 
     fun bounds(): Rect = holder.coordinates?.takeIf { it.isAttached }?.boundsInWindow() ?: Rect.Zero
@@ -177,7 +194,12 @@ fun LauncherItem(
             .semantics(mergeDescendants = true) {
                 contentDescription = label
                 if (state != null) stateDescription = state
-                role = Role.Button
+                if (selected != null) {
+                    role = Role.Checkbox
+                    toggleableState = ToggleableState(selected)
+                } else {
+                    role = Role.Button
+                }
                 onClick { currentClick(bounds()); true }
                 if (currentLongClick != null) onLongClick { longClick(); true }
             }
@@ -207,6 +229,9 @@ fun LauncherItem(
             if (badge > 0 && badgeStyle != BadgeStyle.OFF) {
                 IconBadge(badge, badgeStyle, Modifier.align(Alignment.TopEnd).offset(x = 4.dp, y = (-4).dp))
             }
+            if (selected != null) {
+                CheckCircle(selected, popupColors(), Modifier.align(Alignment.TopStart).offset(x = (-4).dp, y = (-4).dp))
+            }
         }
         if (showLabel) {
             Spacer(Modifier.height(HomeDimens.LabelGap))
@@ -220,6 +245,28 @@ fun LauncherItem(
         }
     }
 }
+
+/**
+ * One UI's selection circle, on an icon's top-left corner in selection mode and in app pickers:
+ * hollow when off, filled blue with a white tick when on.
+ */
+@Composable
+fun CheckCircle(checked: Boolean, colors: PopupColors, modifier: Modifier = Modifier) {
+    val base = modifier.size(CheckSize).clip(CircleShape)
+    if (checked) {
+        Box(base.background(colors.accent), contentAlignment = Alignment.Center) {
+            Icon(painterResource(R.drawable.ic_popup_check), contentDescription = null, tint = Color.White, modifier = Modifier.size(16.dp))
+        }
+    } else {
+        Box(
+            base
+                .background(if (colors.isDark) Color(0xFF2C2C2E) else Color.White)
+                .border(1.5.dp, if (colors.isDark) Color(0xFF8E8E93) else Color(0xFFB4B4B8), CircleShape),
+        )
+    }
+}
+
+private val CheckSize = 22.dp
 
 /** One UI's notification badge: a number in an orange-red circle, or just a dot. */
 @Composable

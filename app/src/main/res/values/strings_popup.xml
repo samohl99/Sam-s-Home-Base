@@ -28,7 +28,7 @@
     <string name="popup_color_purple">Purple</string>
     <string name="popup_color_dark">Dark grey</string>
 
-    <!-- App picker and the "Select" sheet -->
+    <!-- App picker, and selection mode's bar ("Select" in an app's menu) -->
     <string name="popup_picker_replace">Replace app</string>
     <string name="popup_picker_add">Add app</string>
     <string name="popup_picker_dock">Choose app</string>

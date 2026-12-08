@@ -472,6 +472,8 @@ private fun FolderPage(
         HomePages.pagerPageOf(model.layout.gridItems.firstOrNull { it.id == grid.itemId }?.page ?: 0)
     }
     val lifted = ui.dnd.session?.takeIf { it.source == source }?.item?.ref
+    // In selection mode (started on the screen this folder is on) its apps are ticked in place.
+    val selection = ui.selection
     Column(Modifier.fillMaxWidth().padding(horizontal = 6.dp)) {
         cells.chunked(Columns).forEach { row ->
             Row(Modifier.fillMaxWidth()) {
@@ -482,8 +484,12 @@ private fun FolderPage(
                                 AppIcon(
                                     app = cell.app,
                                     onClick = { bounds ->
-                                        ui.folder = null
-                                        actions.launch(cell.app, bounds)
+                                        if (selection != null) {
+                                            selection.toggle(cell.app.key, source)
+                                        } else {
+                                            ui.folder = null
+                                            actions.launch(cell.app, bounds)
+                                        }
                                     },
                                     onLongClick = { bounds ->
                                         if (ui.dnd.allowsLongPress()) {
@@ -495,6 +501,7 @@ private fun FolderPage(
                                     labelStyle = labelStyle,
                                     badge = model.badgeFor(cell.app),
                                     badgeStyle = model.settings.badgeStyle,
+                                    selected = selection?.isSelected(cell.app.key, source),
                                     modifier = Modifier
                                         .padding(top = 10.dp, start = 2.dp, end = 2.dp)
                                         // The app being dragged out leaves its place empty.

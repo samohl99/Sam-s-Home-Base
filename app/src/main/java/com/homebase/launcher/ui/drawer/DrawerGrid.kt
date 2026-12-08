@@ -34,6 +34,8 @@ import com.homebase.launcher.data.AppEntry
 import com.homebase.launcher.data.BadgeStyle
 import com.homebase.launcher.ui.DrawerItem
 import com.homebase.launcher.ui.FolderUi
+import com.homebase.launcher.ui.ItemSource
+import com.homebase.launcher.ui.Selection
 import com.homebase.launcher.ui.components.AppIcon
 import com.homebase.launcher.ui.components.HomeDimens
 import com.homebase.launcher.ui.folder.FolderColors
@@ -96,7 +98,8 @@ internal data class DrawerGrid(
 
 /**
  * The Apps screen's pages: [items] in reading order, [DrawerGrid.perPage] per page. While an item
- * is dragged ([drag]), the others make room for it and its own cell stays empty.
+ * is dragged ([drag]), the others make room for it and its own cell stays empty. In selection mode
+ * ([selection]) apps have check circles and a tap ticks or unticks one; folders still open.
  */
 @Composable
 internal fun DrawerPages(
@@ -110,6 +113,7 @@ internal fun DrawerPages(
     onAppLongClick: (AppEntry, Rect) -> Unit,
     onFolderClick: (FolderUi, Rect) -> Unit,
     modifier: Modifier = Modifier,
+    selection: Selection? = null,
 ) {
     val draggedId = drag.dragged?.id
     val folderTargetId = drag.folderTargetId
@@ -130,11 +134,14 @@ internal fun DrawerPages(
                         when (item) {
                             is DrawerItem.App -> AppIcon(
                                 app = item.app,
-                                onClick = { bounds -> onAppClick(item.app, bounds) },
+                                onClick = { bounds ->
+                                    if (selection != null) selection.toggle(item.app.key, ItemSource.Drawer) else onAppClick(item.app, bounds)
+                                },
                                 onLongClick = { bounds -> onAppLongClick(item.app, bounds) },
                                 modifier = cellModifier,
                                 badge = badgeFor(item),
                                 badgeStyle = badgeStyle,
+                                selected = selection?.isSelected(item.app.key, ItemSource.Drawer),
                             )
                             is DrawerItem.FolderItem -> FolderIcon(
                                 folder = item.folder,

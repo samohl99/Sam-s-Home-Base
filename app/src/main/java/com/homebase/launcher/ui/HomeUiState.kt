@@ -9,6 +9,7 @@ import androidx.compose.runtime.Stable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableIntStateOf
+import androidx.compose.runtime.mutableStateListOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.geometry.Rect
@@ -67,6 +68,41 @@ sealed interface SheetRequest {
     ) : SheetRequest
 }
 
+/** Where "Select" put the icons into selection mode: the home screen or the Apps screen. */
+enum class SelectSurface { HOME, APPS }
+
+/** An app ticked in selection mode: [key] where it is ([source]); Home can show an app in several places. */
+@Immutable
+data class SelectedItem(val key: String, val source: ItemSource)
+
+/**
+ * One UI's in-place selection mode, started by "Select" in an app's menu: the apps on [surface]
+ * (and in a folder opened there) get check circles where they are, a tap ticks or unticks one
+ * instead of opening it, and the selection bar at the top acts on the ticked ones. [first] (the
+ * app whose menu it was) starts ticked; [anchor] is its icon's bounds in window coordinates, where
+ * a folder made from the selection opens from.
+ */
+@Stable
+class Selection(val surface: SelectSurface, first: SelectedItem, val anchor: Rect = Rect.Zero) {
+    private val picked = mutableStateListOf(first)
+
+    /** The ticked apps, in the order they were ticked. */
+    val items: List<SelectedItem> get() = picked
+
+    val count: Int get() = picked.size
+
+    /** The different apps ticked (an app ticked in two places counts once). */
+    val keys: List<String> get() = picked.map { it.key }.distinct()
+
+    fun isSelected(key: String, source: ItemSource): Boolean = SelectedItem(key, source) in picked
+
+    /** Ticks [key] at [source], or unticks it when it was ticked. */
+    fun toggle(key: String, source: ItemSource) {
+        val item = SelectedItem(key, source)
+        if (!picked.remove(item)) picked += item
+    }
+}
+
 /**
  * What is open on top of the home pages: the app drawer, edit mode, menus, folders and sheets.
  * Lives as long as the home screen; not saved (a launcher reopens on its plain home pages).
@@ -106,14 +142,33 @@ class HomeUiState {
     var folder by mutableStateOf<FolderRequest?>(null)
     var sheet by mutableStateOf<SheetRequest?>(null)
 
+    /** Selection mode ("Select" in an app's menu), or null. Back and Home leave it. */
+    var selection by mutableStateOf<Selection?>(null)
+
+    /**
+     * Starts selection mode on [surface] with [key] at [source] ticked (see [Selection]). Edit mode
+     * ends: selecting happens on the full-size pages.
+     */
+    fun startSelection(surface: SelectSurface, key: String, source: ItemSource, anchor: Rect = Rect.Zero) {
+        editMode = false
+        selection = Selection(surface, SelectedItem(key, source), anchor)
+    }
+
     /** A menu, folder or sheet is open. */
     val hasOverlay: Boolean get() = popup != null || widgetMenu != null || folder != null || sheet != null
 
     /**
-     * Only the home pages are showing and nothing is being dragged, so home gestures (swipe
-     * up/down, long press, pinch) are live.
+     * Only the home pages are showing, nothing is being dragged and nothing is being selected, so
+     * home gestures (swipe up/down, long press, pinch) are live.
      */
-    val isHomeIdle: Boolean get() = !hasOverlay && !drawer.isVisible && !dnd.isActive
+    val isHomeIdle: Boolean get() = !hasOverlay && !drawer.isVisible && !dnd.isActive && selection == null
+
+    /**
+     * Selection mode is on for the home pages and nothing covers them: the pages still turn (from
+     * the dock and dots too), but nothing else of the home screen's own gestures works.
+     */
+    val isSelectingHome: Boolean
+        get() = selection?.surface == SelectSurface.HOME && !hasOverlay && !drawer.isVisible && !dnd.isActive
 
     /** Closes the top-most open thing (back button). Returns false when nothing was open. */
     fun closeTop(scope: CoroutineScope): Boolean {
@@ -123,6 +178,7 @@ class HomeUiState {
             popup != null -> popup = null
             widgetMenu != null -> widgetMenu = null
             folder != null -> folder = null
+            selection != null -> selection = null
             drawer.isOpen -> drawer.close(scope)
             editMode -> editMode = false
             else -> return false
@@ -132,8 +188,9 @@ class HomeUiState {
 
     /** Closes everything (home button). Returns false when nothing was open. */
     fun closeAll(scope: CoroutineScope): Boolean {
-        val anything = hasOverlay || drawer.isVisible || editMode || dnd.isActive
+        val anything = hasOverlay || drawer.isVisible || editMode || dnd.isActive || selection != null
         dnd.cancel()
+        selection = null
         sheet = null
         popup = null
         widgetMenu = null

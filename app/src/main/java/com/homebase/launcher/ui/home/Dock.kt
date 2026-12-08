@@ -35,6 +35,7 @@ import com.homebase.launcher.R
 import com.homebase.launcher.data.AppEntry
 import com.homebase.launcher.data.BadgeStyle
 import com.homebase.launcher.ui.ItemSource
+import com.homebase.launcher.ui.Selection
 import com.homebase.launcher.ui.components.AppIcon
 import com.homebase.launcher.ui.components.HomeDimens
 import com.homebase.launcher.ui.components.LauncherItem
@@ -60,6 +61,9 @@ import com.homebase.launcher.ui.dnd.rememberDropTarget
  *
  * With [onAppsButton] (One UI's "Show Apps screen button on Home screen") the Apps button comes
  * after the apps, spaced like them; tapping it calls [onAppsButton].
+ *
+ * In selection mode ([selection]) the dock's apps have check circles and a tap ticks or unticks
+ * one instead of opening it.
  */
 @Composable
 fun Dock(
@@ -72,6 +76,7 @@ fun Dock(
     modifier: Modifier = Modifier,
     dnd: DragController? = null,
     onAppsButton: (() -> Unit)? = null,
+    selection: Selection? = null,
 ) {
     val target = rememberDropTarget(dnd) { DockDropTarget(apps.size) }
     val iconPx = with(LocalDensity.current) { HomeDimens.IconSize.toPx() }
@@ -104,11 +109,14 @@ fun Dock(
                             val lifted = session?.source == ItemSource.Dock(slot)
                             AppIcon(
                                 app = app,
-                                onClick = { bounds -> onClick(app, bounds) },
+                                onClick = { bounds ->
+                                    if (selection != null) selection.toggle(app.key, ItemSource.Dock(slot)) else onClick(app, bounds)
+                                },
                                 onLongClick = { bounds -> onLongClick(slot, app, bounds) },
                                 showLabel = false,
                                 badge = badgeFor(app),
                                 badgeStyle = badgeStyle,
+                                selected = selection?.isSelected(app.key, ItemSource.Dock(slot)),
                                 modifier = addApp.then(if (lifted) Modifier.graphicsLayer { alpha = 0f } else Modifier),
                             )
                         }

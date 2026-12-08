@@ -59,6 +59,7 @@ import com.homebase.launcher.ui.HomeActions
 import com.homebase.launcher.ui.HomeModel
 import com.homebase.launcher.ui.HomeUiState
 import com.homebase.launcher.ui.ItemSource
+import com.homebase.launcher.ui.SelectSurface
 import com.homebase.launcher.ui.SheetRequest
 import com.homebase.launcher.ui.WidgetMenuRequest
 import com.homebase.launcher.ui.WidgetTarget
@@ -97,6 +98,10 @@ import kotlin.math.roundToInt
  *
  * The first grid page also places widgets that finished adding (for all grid pages; [onWidgetPlaced]
  * gets the grid page each went on) and cleans up removed widgets on every page.
+ *
+ * In selection mode ([HomeUiState.selection] on Home) apps have check circles and a tap ticks or
+ * unticks one; folders still open (their apps can be ticked inside), shortcuts and widgets can't
+ * be ticked, and long presses do nothing.
  */
 @Composable
 fun WidgetPage(
@@ -147,7 +152,7 @@ fun WidgetPage(
     }
 
     Box(modifier) {
-        if (items.isEmpty() && dnd.session == null) {
+        if (items.isEmpty() && dnd.session == null && ui.selection == null) {
             EmptyPageHint(
                 onClick = { ui.sheet = SheetRequest.Widgets(WidgetTarget.PAGE, gridPage = gridPage) },
                 onLongClick = { if (dnd.allowsLongPress()) ui.editMode = true },
@@ -224,10 +229,17 @@ private fun GridCell(gi: GridItemUi, model: HomeModel, ui: HomeUiState, actions:
     val item = gi.item
     val context = LocalContext.current
     val source = ItemSource.Grid(item.id)
+    val selection = ui.selection?.takeIf { it.surface == SelectSurface.HOME }
     when (val content = gi.content) {
         is GridContent.App -> AppIcon(
             app = content.app,
-            onClick = { bounds -> if (ui.editMode) ui.editMode = false else actions.launch(content.app, bounds) },
+            onClick = { bounds ->
+                when {
+                    selection != null -> selection.toggle(content.app.key, source)
+                    ui.editMode -> ui.editMode = false
+                    else -> actions.launch(content.app, bounds)
+                }
+            },
             onLongClick = { bounds ->
                 if (ui.dnd.allowsLongPress()) {
                     ui.popup = AppPopupRequest(content.app, bounds, source)
@@ -236,6 +248,7 @@ private fun GridCell(gi: GridItemUi, model: HomeModel, ui: HomeUiState, actions:
             },
             badge = model.badgeFor(content.app),
             badgeStyle = model.settings.badgeStyle,
+            selected = selection?.isSelected(content.app.key, source),
             modifier = Modifier.fillMaxSize().wrapContentSize(Alignment.Center),
         )
         is GridContent.FolderContent -> FolderIcon(
@@ -244,8 +257,8 @@ private fun GridCell(gi: GridItemUi, model: HomeModel, ui: HomeUiState, actions:
                 if (ui.editMode) ui.editMode = false else ui.folder = FolderRequest(content.folder.id, bounds, source)
             },
             // No folder menu yet: a long press opens edit mode (like empty space), and moving the
-            // finger then picks the folder up.
-            onLongClick = { bounds ->
+            // finger then picks the folder up. Nothing while selecting.
+            onLongClick = if (ui.selection != null) null else { bounds ->
                 if (ui.dnd.allowsLongPress()) {
                     ui.editMode = true
                     ui.dnd.arm(DragItem.Folder(content.folder), source, bounds, sourcePage = pagerPage)
@@ -261,6 +274,8 @@ private fun GridCell(gi: GridItemUi, model: HomeModel, ui: HomeUiState, actions:
                 content = content,
                 onClick = { bounds ->
                     when {
+                        // Not one of the things selection mode ticks.
+                        ui.selection != null -> Unit
                         ui.editMode -> ui.editMode = false
                         // Turned off by its app: say why instead of opening it (like One UI and Launcher3).
                         !content.shortcut.enabled -> Toast.makeText(
@@ -272,8 +287,8 @@ private fun GridCell(gi: GridItemUi, model: HomeModel, ui: HomeUiState, actions:
                     }
                 },
                 // Its menu (Remove, App info) opens like an app's, and moving the finger picks it up.
-                // Without its app there's no menu: edit mode opens, as for a folder.
-                onLongClick = { bounds ->
+                // Without its app there's no menu: edit mode opens, as for a folder. Nothing while selecting.
+                onLongClick = if (ui.selection != null) null else { bounds ->
                     if (ui.dnd.allowsLongPress()) {
                         val app = content.app
                         if (app != null) ui.popup = AppPopupRequest(app, bounds, source) else ui.editMode = true

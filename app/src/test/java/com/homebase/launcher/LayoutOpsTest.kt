@@ -174,6 +174,40 @@ class LayoutOpsTest {
     }
 
     @Test
+    fun takingEveryAppOutOfAWidgetPageFolderAtOnce_takesTheFolderAndItsCellAway() {
+        // One at a time, the folder would dissolve at its last app and that app would stay in its cell.
+        val l = LayoutOps.folderRemoveApps(layout, homeFolder.id, setOf("g5", "a11"))
+        assertFalse(homeFolder.id in l.folders)
+        assertTrue(l.gridItems.none { it.id == "item:home" || it.ref == "g5" || it.ref == "a11" })
+        assertEquals(layout.gridItems - layout.gridItems.single { it.id == "item:home" }, l.gridItems)
+        assertEquals(layout.drawerOrder, l.drawerOrder)
+    }
+
+    @Test
+    fun takingSomeAppsOutOfAFolderAtOnce_leavesTheRest_orItsLastAppInItsPlace() {
+        val bigger = layout.copy(folders = layout.folders + (homeFolder.id to homeFolder.copy(keys = listOf("g5", "a11", "a0", "a1"))))
+        // Two of four: the folder keeps the other two.
+        val two = LayoutOps.folderRemoveApps(bigger, homeFolder.id, setOf("a11", "a0"))
+        assertEquals(listOf("g5", "a1"), two.folders.getValue(homeFolder.id).keys)
+        assertEquals(bigger.gridItems, two.gridItems)
+        // Three of four: dissolved, the one left takes the folder's cell.
+        val three = LayoutOps.folderRemoveApps(bigger, homeFolder.id, setOf("g5", "a11", "a1"))
+        assertFalse(homeFolder.id in three.folders)
+        assertEquals(GridItem("item:home", "a0", 2, 2), three.gridItems.single { it.id == "item:home" })
+        // Keys that aren't in it change nothing; a folder that's gone neither.
+        assertEquals(bigger, LayoutOps.folderRemoveApps(bigger, homeFolder.id, setOf("a5")))
+        assertEquals(bigger, LayoutOps.folderRemoveApps(bigger, "folder:gone", setOf("g5")))
+    }
+
+    @Test
+    fun takingEveryAppOutOfAnAppsScreenFolderAtOnce_listsThemAtTheEnd() {
+        val l = LayoutOps.folderRemoveApps(layout, google.id, setOf("g2", "g0", "g1", "a9"))
+        assertFalse(google.id in l.folders)
+        assertEquals(listOf("a0", "a1", "a2", "a3", "a4", "a5", games.id, "g0", "g1", "g2"), l.drawerOrder)
+        assertEquals(layout.gridItems, l.gridItems)
+    }
+
+    @Test
     fun deletingAFolder() {
         val home = LayoutOps.folderDelete(layout, homeFolder.id)
         assertFalse(homeFolder.id in home.folders)

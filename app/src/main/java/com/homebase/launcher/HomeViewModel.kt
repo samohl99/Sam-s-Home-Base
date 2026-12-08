@@ -246,6 +246,8 @@ class HomeViewModel(application: Application) : AndroidViewModel(application) {
 
     fun folderRemove(folderId: String, key: String) = layoutStore.update { LayoutOps.folderRemove(it, folderId, key) }
 
+    fun folderRemoveApps(folderId: String, keys: Set<String>) = layoutStore.update { LayoutOps.folderRemoveApps(it, folderId, keys) }
+
     fun folderDelete(folderId: String) = layoutStore.update { LayoutOps.folderDelete(it, folderId) }
 
     // ---- Apps screen ----
