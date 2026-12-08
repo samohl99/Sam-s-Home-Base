@@ -117,7 +117,7 @@ class HomeViewModel(application: Application) : AndroidViewModel(application) {
         return graph.apps.apps.value.orEmpty().mapNotNullTo(HashSet()) { app -> app.key.takeIf { it !in hidden } }
     }
 
-    /** What layout edits need besides the saved layout: the apps that show, the widget page's grid. */
+    /** What layout edits need besides the saved layout: the apps that show, the grid pages' size. */
     private fun editContext(): LayoutMoves.Context {
         val settings = settingsStore.state.value
         return LayoutMoves.Context(
@@ -167,11 +167,23 @@ class HomeViewModel(application: Application) : AndroidViewModel(application) {
         layoutStore.update { l -> LayoutOps.dockSet(l, slot, key) }
     }
 
-    // ---- Widget page grid and page 1's slot ----
+    // ---- Grid pages and page 1's slot ----
 
-    fun gridAdd(ref: String, spanX: Int = 1, spanY: Int = 1): Boolean {
+    /**
+     * Places [ref] on grid page [page] if it has room there, else in the first free spot of the
+     * grid pages (a new page when they're full). Returns the grid page it went on, or null.
+     * Free cells come from the saved layout: hidden, uninstalled and not yet loaded apps keep theirs.
+     */
+    fun gridAdd(ref: String, spanX: Int = 1, spanY: Int = 1, page: Int? = null): Int? {
         val ctx = editContext()
-        return editLayout { l -> LayoutOps.placeInFirstFreeCell(l, ref, spanX, spanY, ctx)?.layout }
+        var landed: Int? = null
+        editLayout { l ->
+            val placed = page?.let { LayoutOps.placeOnPage(l, ref, spanX, spanY, it, ctx) }
+                ?: LayoutOps.placeInFirstFreeCell(l, ref, spanX, spanY, ctx)
+            landed = placed?.item?.page
+            placed?.layout
+        }
+        return landed
     }
 
     fun gridMove(itemId: String, x: Int, y: Int): Boolean {
@@ -194,7 +206,7 @@ class HomeViewModel(application: Application) : AndroidViewModel(application) {
 
     // ---- Folders ----
 
-    /** A new folder in the Apps screen ([inDrawer]) or on the widget page: its id, or "" when there's no room (nothing is made). */
+    /** A new folder in the Apps screen ([inDrawer]) or on the grid pages: its id, or "" when nothing could be made. */
     fun folderCreate(name: String, keys: List<String>, inDrawer: Boolean): String {
         val ctx = editContext()
         return createFolder { l -> LayoutOps.folderCreate(l, name, keys, inDrawer, ctx) }?.folderId.orEmpty()

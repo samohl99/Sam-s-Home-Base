@@ -466,8 +466,10 @@ private fun FolderPage(
     request: FolderRequest,
 ) {
     val source = ItemSource.InFolder(folder.id)
-    // An app dragged out of a folder on the widget page flies back to the folder's page.
-    val folderPage = if (request.source is ItemSource.Grid) HomePages.WIDGET_PAGE else null
+    // An app dragged out of a folder on a grid page flies back to the folder's page.
+    val folderPage = (request.source as? ItemSource.Grid)?.let { grid ->
+        HomePages.pagerPageOf(model.layout.gridItems.firstOrNull { it.id == grid.itemId }?.page ?: 0)
+    }
     val lifted = ui.dnd.session?.takeIf { it.source == source }?.item?.ref
     Column(Modifier.fillMaxWidth().padding(horizontal = 6.dp)) {
         cells.chunked(Columns).forEach { row ->

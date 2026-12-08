@@ -3,10 +3,13 @@ package com.homebase.launcher
 import android.content.Context
 import android.content.res.Resources
 import androidx.compose.ui.graphics.Color
+import com.homebase.launcher.data.HomeLayout
 import com.homebase.launcher.data.HomeSettings
+import com.homebase.launcher.ui.HomeUiState
 import com.homebase.launcher.ui.ring.PlanetImageCache
 import com.homebase.launcher.ui.ring.RingConfig
 import kotlin.math.ceil
+import kotlin.math.max
 import kotlin.math.min
 import kotlinx.coroutines.Job
 
@@ -14,9 +17,41 @@ import kotlinx.coroutines.Job
 data class RingPageSpec(val id: Int, val maxApps: Int, val hasWidgetSlot: Boolean, val config: RingConfig)
 
 object HomePages {
-    /** Pages 1 and 2 hold rings; page 3 is the standard widget page. */
-    const val PAGE_COUNT = 3
+    /**
+     * Pages 1 and 2 hold rings; from page 3 on come the grid pages, One UI's standard home pages
+     * of widgets, apps and folders. This is the pager index of the first grid page.
+     */
     const val WIDGET_PAGE = 2
+
+    /** The pager index of grid page [gridPage] (0 is the first). */
+    fun pagerPageOf(gridPage: Int): Int = WIDGET_PAGE + gridPage
+
+    /** The grid page shown at pager index [pagerPage], or null for a ring page. */
+    fun gridPageOf(pagerPage: Int): Int? = (pagerPage - WIDGET_PAGE).takeIf { it >= 0 }
+
+    /**
+     * The grid pages the home screen shows: the saved ones ([HomeLayout.gridPageCount]), or more
+     * while empty pages added with "+" in edit mode are kept ([HomeUiState.minGridPages]).
+     */
+    fun gridPages(layout: HomeLayout, ui: HomeUiState): Int = max(layout.gridPageCount, ui.minGridPages)
+
+    /**
+     * Whether a page follows the last grid page: in edit mode One UI's "+" page that adds a page,
+     * and while something is dragged an empty page it can be dropped on (that makes a new page).
+     * Not after an empty page: one empty page at the end is enough.
+     */
+    fun hasExtraPage(layout: HomeLayout, ui: HomeUiState): Boolean {
+        if (!ui.editMode && !ui.dnd.isActive) return false
+        val last = gridPages(layout, ui) - 1
+        return layout.gridItems.any { it.page == last }
+    }
+
+    /** Whether the extra page ([hasExtraPage]) is the "+" page (edit mode, nothing dragged). */
+    fun showsAddPage(layout: HomeLayout, ui: HomeUiState): Boolean = !ui.dnd.isActive && hasExtraPage(layout, ui)
+
+    /** How many pages the home pager has: the rings, the grid pages and the extra page, if any. */
+    fun pageCount(layout: HomeLayout, ui: HomeUiState): Int =
+        WIDGET_PAGE + gridPages(layout, ui) + if (hasExtraPage(layout, ui)) 1 else 0
 
     val rings = listOf(
         RingPageSpec(

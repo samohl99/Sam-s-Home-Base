@@ -99,9 +99,9 @@ class FakeHomeActions(
     override fun dockSet(slot: Int, key: String?) {
         calls += "dock:$slot:$key"
     }
-    override fun gridAdd(ref: String, spanX: Int, spanY: Int): Boolean {
+    override fun gridAdd(ref: String, spanX: Int, spanY: Int, page: Int?): Int? {
         calls += "gridAdd:$ref"
-        return gridHasRoom
+        return if (gridHasRoom) 0 else null
     }
     override fun gridRemove(itemId: String) {
         calls += "gridRemove:$itemId"
@@ -196,7 +196,7 @@ class HomeHarness(val compose: ComposeContentTestRule, val actions: FakeHomeActi
 
     fun show() {
         compose.setContent {
-            pagerState = rememberPagerState(pageCount = { HomePages.PAGE_COUNT })
+            pagerState = rememberPagerState(pageCount = { HomePages.pageCount(actions.model.layout, ui) })
             scope = rememberCoroutineScope()
             HomeScreenContent(
                 model = actions.model,

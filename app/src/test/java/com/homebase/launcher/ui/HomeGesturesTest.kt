@@ -96,7 +96,7 @@ class HomeGesturesTest {
         val fixed = Fixtures.model(layout = layout, settings = settings)
         if (live != null) actions = live
         compose.setContent {
-            pagerState = rememberPagerState(initialPage = page, pageCount = { HomePages.PAGE_COUNT })
+            pagerState = rememberPagerState(initialPage = page, pageCount = { HomePages.pageCount((live?.model ?: fixed).layout, ui) })
             scope = rememberCoroutineScope()
             CompositionLocalProvider(LocalWidgetHost provides host, LocalHapticFeedback provides haptics) {
                 HomeScreenContent(
@@ -189,7 +189,8 @@ class HomeGesturesTest {
 
     private fun str(id: Int, vararg args: Any): String = context.getString(id, *args)
 
-    private fun pageLabel(page: Int) = str(R.string.drawer_page, page, HomePages.PAGE_COUNT)
+    // Two ring pages and the fixture layout's one grid page.
+    private fun pageLabel(page: Int) = str(R.string.drawer_page, page, 3)
 
     // ---- F01, F16: a long press, then the finger moves ----
 

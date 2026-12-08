@@ -192,7 +192,7 @@ private fun AppPopupContent(
                 else -> Unit
             }
             PopupOption.REMOVE_FROM_FOLDER -> if (source is ItemSource.InFolder) actions.folderRemove(source.folderId, app.key)
-            PopupOption.ADD_TO_HOME -> if (!actions.gridAdd(app.key)) Toast.makeText(context, noSpace, Toast.LENGTH_SHORT).show()
+            PopupOption.ADD_TO_HOME -> if (actions.gridAdd(app.key) == null) Toast.makeText(context, noSpace, Toast.LENGTH_SHORT).show()
             PopupOption.UNINSTALL -> actions.uninstall(app)
             PopupOption.SELECT -> Unit
         }

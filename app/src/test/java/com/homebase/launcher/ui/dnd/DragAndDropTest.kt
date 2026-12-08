@@ -36,10 +36,12 @@ import com.homebase.launcher.data.SavedRing
 import com.homebase.launcher.testing.Fixtures
 import com.homebase.launcher.testing.RecordingActions
 import com.homebase.launcher.testing.saveAs
+import com.homebase.launcher.ui.DragRoomClearance
 import com.homebase.launcher.ui.HomeModel
 import com.homebase.launcher.ui.HomeScreenContent
 import com.homebase.launcher.ui.HomeUiState
 import com.homebase.launcher.ui.ItemSource
+import com.homebase.launcher.ui.dragRoomScale
 import com.homebase.launcher.widgets.FakeWidgetHost
 import com.homebase.launcher.widgets.LocalWidgetHost
 import com.homebase.launcher.widgets.WidgetFixtures
@@ -86,7 +88,7 @@ class DragAndDropTest {
     private fun show(actions: LiveLayoutActions = LiveLayoutActions(), page: Int = 0) {
         this.actions = actions
         compose.setContent {
-            pagerState = rememberPagerState(initialPage = page, pageCount = { HomePages.PAGE_COUNT })
+            pagerState = rememberPagerState(initialPage = page, pageCount = { HomePages.pageCount(actions.model.layout, ui) })
             scope = rememberCoroutineScope()
             CompositionLocalProvider(LocalWidgetHost provides host) {
                 HomeScreenContent(
@@ -123,6 +125,15 @@ class DragAndDropTest {
         }
         finger = to
         compose.waitForIdle()
+    }
+
+    /**
+     * Moves the finger just enough to pick up what it holds, and lets the pages shrink below the
+     * bars, so points on them are then read where they show.
+     */
+    private fun lift() {
+        moveFinger(finger + Offset(0f, 60f), steps = 4)
+        assertNotNull(ui.dnd.session)
     }
 
     private fun hold(millis: Long) {
@@ -172,6 +183,18 @@ class DragAndDropTest {
         val pageTop = StatusBar + 4.dp
         val cellH = (832.dp - StatusBar - GestureBar - 32.dp - 104.dp - 8.dp) / 6
         Offset((12.dp + cellW * x).toPx(), (pageTop + cellH * y).toPx())
+    }
+
+    /**
+     * Where [p] on the pages (as laid out) shows while something from the home screen is lifted:
+     * the pages shrink towards their bottom centre so the Remove bar covers none of them.
+     */
+    private fun whileLifted(p: Offset): Offset = with(compose.density) {
+        val top = StatusBar.toPx()
+        val bottom = (832.dp - GestureBar - 32.dp - 104.dp).toPx()
+        val scale = dragRoomScale(bottom - top, DragRoomClearance.toPx(), editProgress = 0f)
+        val origin = Offset(rootWidth / 2f, bottom)
+        origin + (p - origin) * scale
     }
 
     private fun ring(pageId: Int): List<String> = actions.rings.getValue(pageId).keys
@@ -451,7 +474,8 @@ class DragAndDropTest {
         pressAndHold(gridPoint(1f, 4f))
         assertNotNull(ui.widgetMenu)
         // Held by its middle, a bit short of two cells to the right: it goes to the nearest cells.
-        moveFinger(gridPoint(2.7f, 3.8f))
+        // (Lifted, the pages shrink below the bars: the grid is aimed at where it shows then.)
+        moveFinger(whileLifted(gridPoint(2.7f, 3.8f)))
         assertNull(ui.widgetMenu)
         assertEquals(Hover.Drop(DropSpot.Cell(2, 3)), ui.dnd.hover)
         compose.onRoot().saveAs("dnd_3_page3_cell")
@@ -466,7 +490,7 @@ class DragAndDropTest {
         show(page = HomePages.WIDGET_PAGE)
         pressAndHold(gridPoint(1f, 4f))
         // Onto the clock.
-        moveFinger(gridPoint(1f, 1f))
+        moveFinger(whileLifted(gridPoint(1f, 1f)))
         assertEquals(Hover.Refuse(null), ui.dnd.hover)
         release()
         assertEquals(Page3, actions.layout.gridItems)
@@ -478,6 +502,8 @@ class DragAndDropTest {
     fun page3App_droppedOnAnotherApp_makesAFolderOfTheTwo() {
         show(page = HomePages.WIDGET_PAGE)
         pressAndHold(iconOf("C13"))
+        // Onto C12 where it shows once the pages have shrunk below the bars.
+        lift()
         moveFinger(iconOf("C12"))
         assertEquals(Hover.Drop(DropSpot.Cell(0, 2), merge = true), ui.dnd.hover)
         compose.onRoot().saveAs("dnd_6_page3_new_folder")
@@ -500,7 +526,7 @@ class DragAndDropTest {
         compose.waitForIdle()
         assertNotNull(ui.folder)
         pressAndHold(iconOf("C16"))
-        moveFinger(gridPoint(3.5f, 5.5f), steps = 20)
+        moveFinger(whileLifted(gridPoint(3.5f, 5.5f)), steps = 20)
         assertNull(ui.folder)
         assertEquals(Hover.Drop(DropSpot.Cell(3, 5)), ui.dnd.hover)
         release()

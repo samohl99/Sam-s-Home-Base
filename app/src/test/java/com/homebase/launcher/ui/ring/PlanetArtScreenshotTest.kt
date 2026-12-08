@@ -81,11 +81,12 @@ class PlanetArtScreenshotTest {
             val model = remember(planetSize) {
                 Fixtures.model(settings = HomeSettings(planetSize = mapOf(page to planetSize)))
             }
-            pagerState = rememberPagerState(pageCount = { HomePages.PAGE_COUNT })
+            val ui = remember { HomeUiState() }
+            pagerState = rememberPagerState(pageCount = { HomePages.pageCount(model.layout, ui) })
             scope = rememberCoroutineScope()
             HomeScreenContent(
                 model = model,
-                ui = HomeUiState(),
+                ui = ui,
                 pagerState = pagerState,
                 actions = RecordingActions(),
                 modifier = Modifier

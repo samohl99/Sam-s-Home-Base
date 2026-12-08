@@ -72,7 +72,7 @@ data class HomeModel(
     val drawer: List<DrawerItem> = emptyList(),
     /** Every folder by id, with installed apps resolved. */
     val folders: Map<String, FolderUi> = emptyMap(),
-    /** The widget page's items with their content resolved (missing apps left out). */
+    /** The grid pages' items with their content resolved (hidden and missing apps left out). */
     val grid: List<GridItemUi> = emptyList(),
     val layout: HomeLayout = HomeLayout(),
     val settings: HomeSettings = HomeSettings(),
@@ -121,9 +121,13 @@ interface HomeActions {
     // ---- Dock ----
     fun dockSet(slot: Int, key: String?) {}
 
-    // ---- Widget page grid (page 3) and page 1's widget slot ----
-    /** Places [ref] in the first free spot; false if it doesn't fit. */
-    fun gridAdd(ref: String, spanX: Int = 1, spanY: Int = 1): Boolean = false
+    // ---- Grid pages (page 3 on) and page 1's widget slot ----
+    /**
+     * Places [ref] on grid page [page] when it has room there, else in the first free spot of the
+     * grid pages, on a new page when they're all full (like One UI). Returns the grid page it went
+     * on (0 is the first, home page 3), or null when nothing was placed.
+     */
+    fun gridAdd(ref: String, spanX: Int = 1, spanY: Int = 1, page: Int? = null): Int? = null
     fun gridMove(itemId: String, x: Int, y: Int): Boolean = false
     fun gridResize(itemId: String, spanX: Int, spanY: Int): Boolean = false
     fun gridRemove(itemId: String) {}
@@ -131,15 +135,15 @@ interface HomeActions {
 
     // ---- Folders ----
     /**
-     * Creates a folder and places it in the apps screen ([inDrawer]) or on the widget page. Returns
-     * its id, or "" when the widget page has no room (nothing is made then).
+     * Creates a folder and places it in the apps screen ([inDrawer]) or on the grid pages. Returns
+     * its id, or "" when nothing could be made.
      */
     fun folderCreate(name: String, keys: List<String>, inDrawer: Boolean): String = ""
     /**
      * "Select > Create folder" from the menu of an app at [source]: the folder goes to the Apps
-     * screen when [source] is the Apps screen or one of its folders, else to the widget page, and
+     * screen when [source] is the Apps screen or one of its folders, else to the grid pages, and
      * the apps leave that screen's other folders (ring and dock apps stay where they are). Null
-     * when the widget page has no room (nothing is made then).
+     * when nothing could be made.
      */
     fun folderCreateFromSelection(name: String, keys: List<String>, source: ItemSource): CreatedFolder? = null
     fun folderRename(folderId: String, name: String) {}
@@ -173,9 +177,9 @@ interface HomeActions {
 
     // ---- Widget extras (owned by widgets/) ----
     /**
-     * Adds [provider]'s widget (running in [user]'s profile) to the widget page or page 1's slot at
+     * Adds [provider]'s widget (running in [user]'s profile) to the grid pages or page 1's slot at
      * [spanX] x [spanY] cells: binds it (asking the user once), runs its setup screen if it has one,
-     * and once that's done the widget page or slot places it.
+     * and once that's done the grid pages or slot place it.
      */
     fun widgetAdd(provider: AppWidgetProviderInfo, user: UserHandle, target: WidgetTarget, spanX: Int, spanY: Int) {}
     /** Frees a widget's id in the widget host, once the widget is off the home screen. */

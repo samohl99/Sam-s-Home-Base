@@ -15,7 +15,7 @@ import org.json.JSONObject
 
 /**
  * Everything placed on the home screen outside the rings: the dock, folders, the app drawer's
- * custom order, the widget page's grid (page 3) and page 1's widget slot.
+ * custom order, the grid pages (One UI's standard home pages, from page 3 on) and page 1's widget slot.
  *
  * Items are referred to by "refs": an app key ("pkg/.Activity#userSerial"), a folder id
  * ("folder:…") or a widget ("widget:<appWidgetId>"). See [Refs].
@@ -31,7 +31,7 @@ data class HomeLayout(
     /** The app drawer's custom order: app keys and folder ids. Apps not listed go at the end. */
     val drawerOrder: List<String> = emptyList(),
     val drawerSort: DrawerSort = DrawerSort.CUSTOM,
-    /** Apps, folders and widgets on the widget page (page 3). */
+    /** Apps, folders and widgets on the grid pages (page 3 on), each on its [GridItem.page]. */
     val gridItems: List<GridItem> = emptyList(),
     /** The widget in page 1's slot above the ring, if any. */
     val slotWidgetId: Int? = null,
@@ -44,6 +44,15 @@ data class HomeLayout(
     /** Folders that live in the app drawer (their apps don't show on their own there). */
     val drawerFolderIds: Set<String> get() = drawerOrder.filterTo(HashSet()) { Refs.isFolder(it) }
 
+    /**
+     * How many grid pages there are: up to the last one holding something (hidden apps' items
+     * included: they keep their cells), at least one. Empty pages at the end aren't kept.
+     */
+    val gridPageCount: Int get() = (gridItems.maxOfOrNull { it.page } ?: 0) + 1
+
+    /** The items on grid page [page] (0 is the first, home page 3). */
+    fun gridItemsOn(page: Int): List<GridItem> = gridItems.filter { it.page == page }
+
     companion object {
         const val DOCK_SLOTS = 4
     }
@@ -53,9 +62,21 @@ data class HomeLayout(
 @Immutable
 data class Folder(val id: String, val name: String, val color: Int = 0, val keys: List<String> = emptyList())
 
-/** Something on the widget page's grid: [ref] at cell ([x], [y]), [spanX] by [spanY] cells. */
+/**
+ * Something on a grid page: [ref] at cell ([x], [y]) of grid page [page] (0 is the first, home
+ * page 3), [spanX] by [spanY] cells.
+ */
 @Immutable
-data class GridItem(val id: String, val ref: String, val x: Int, val y: Int, val spanX: Int = 1, val spanY: Int = 1) {
+data class GridItem(
+    val id: String,
+    val ref: String,
+    val x: Int,
+    val y: Int,
+    val spanX: Int = 1,
+    val spanY: Int = 1,
+    val page: Int = 0,
+) {
+    /** Whether this item takes any of the cells ([ox], [oy]) to ([ox] + [ow], [oy] + [oh]) of its own page. */
     fun overlaps(ox: Int, oy: Int, ow: Int, oh: Int): Boolean =
         x < ox + ow && ox < x + spanX && y < oy + oh && oy < y + spanY
 }
@@ -78,7 +99,7 @@ object Refs {
     fun widgetId(ref: String): Int? = if (isWidget(ref)) ref.removePrefix(WIDGET).toIntOrNull() else null
 }
 
-/** Grid placement maths for the widget page. */
+/** Grid placement maths for one grid page: callers pass that page's items. */
 object GridMath {
     /** Top-left cell of the first free [spanX] x [spanY] area, row by row, or null if the grid is full. */
     fun firstFree(items: List<GridItem>, columns: Int, rows: Int, spanX: Int, spanY: Int): Pair<Int, Int>? {
@@ -160,8 +181,11 @@ class LayoutStore(context: Context) {
         internal const val KEY = "layout.v1"
         internal const val BACKUP_KEY = "layout.v1.bad"
 
-        /** Version of the saved JSON; a layout saved without one is version 1. */
-        internal const val VERSION = 1
+        /**
+         * Version of the saved JSON; a layout saved without one is version 1. Version 2 added each
+         * grid item's page; items saved without one are on the first grid page.
+         */
+        internal const val VERSION = 2
 
         private const val TAG = "LayoutStore"
         private const val JOURNAL = "layout.v1.ringJournal"
@@ -191,6 +215,7 @@ class LayoutStore(context: Context) {
                         put("y", g.y)
                         put("w", g.spanX)
                         put("h", g.spanY)
+                        put("page", g.page)
                     })
                 }
             })
@@ -212,7 +237,10 @@ class LayoutStore(context: Context) {
                 Folder(f.getString("id"), f.optString("name"), f.optInt("color"), f.array("keys")?.strings().orEmpty())
             }.associateBy { it.id }
             val grid = o.each(problems, "grid") { g ->
-                GridItem(g.getString("id"), g.getString("ref"), g.getInt("x"), g.getInt("y"), g.optInt("w", 1), g.optInt("h", 1))
+                GridItem(
+                    g.getString("id"), g.getString("ref"), g.getInt("x"), g.getInt("y"), g.optInt("w", 1), g.optInt("h", 1),
+                    page = g.optInt("page", 0).coerceAtLeast(0),
+                )
             }
             return HomeLayout(
                 initialized = o.optBoolean("initialized"),

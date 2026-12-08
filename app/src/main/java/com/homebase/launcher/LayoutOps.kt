@@ -18,8 +18,9 @@ import com.homebase.launcher.ui.ItemSource
  * the saved layout and rings to the new ones. HomeViewModel saves what they return, and the test
  * fakes call the same functions, so what the tests see is what the phone does.
  *
- * [LayoutMoves.Context] says which apps show (installed and not hidden) and how big the widget
- * page's grid is; only items that show block cells there ([LayoutMoves.showingGrid]).
+ * [LayoutMoves.Context] says which apps show (installed and not hidden) and how big the grid
+ * pages are. Every saved grid item takes its cells, also while its app is hidden, uninstalled or
+ * not loaded yet: it shows there again when the app comes back, so nothing may be put on top of it.
  */
 internal object LayoutOps {
 
@@ -118,14 +119,16 @@ internal object LayoutOps {
     fun dockSet(l: HomeLayout, slot: Int, key: String?): HomeLayout =
         if (slot !in 0 until HomeLayout.DOCK_SLOTS) l else l.copy(dock = l.dock.toMutableList().also { it[slot] = key })
 
-    // ---- Widget page grid ----
+    // ---- Grid pages ----
 
-    /** A widget page edit: the new layout and the item placed. */
+    /** A grid page edit: the new layout and the item placed. */
     data class Placed(val layout: HomeLayout, val item: GridItem)
 
     /**
-     * [ref] in the first free [spanX] x [spanY] area of the widget page, row by row, or null when
-     * there's none. Every new widget page item is placed by this.
+     * [ref] in the first free [spanX] x [spanY] area of the grid pages: page by page, row by row,
+     * and on a new page after the last one when they're all full (like One UI). Spans are kept
+     * within the grid, so there's always a place; null only if one couldn't be made. Every new
+     * grid page item is placed by this.
      */
     fun placeInFirstFreeCell(
         l: HomeLayout,
@@ -135,26 +138,47 @@ internal object LayoutOps {
         ctx: LayoutMoves.Context,
         newItemId: () -> String = Refs::newItemId,
     ): Placed? {
+        for (page in 0..l.gridPageCount) {
+            placeOnPage(l, ref, spanX, spanY, page, ctx, newItemId)?.let { return it }
+        }
+        return null
+    }
+
+    /**
+     * [ref] in the first free [spanX] x [spanY] area of grid page [page], or null when it has no
+     * room there. [page] can be one past the last page holding something (a new page).
+     */
+    fun placeOnPage(
+        l: HomeLayout,
+        ref: String,
+        spanX: Int,
+        spanY: Int,
+        page: Int,
+        ctx: LayoutMoves.Context,
+        newItemId: () -> String = Refs::newItemId,
+    ): Placed? {
+        if (page !in 0..lastUsedPage(l) + 1) return null
         val w = spanX.coerceIn(1, ctx.columns)
         val h = spanY.coerceIn(1, ctx.rows)
-        val (x, y) = GridMath.firstFree(LayoutMoves.showingGrid(l, ctx), ctx.columns, ctx.rows, w, h) ?: return null
-        val item = GridItem(newItemId(), ref, x, y, w, h)
+        val (x, y) = GridMath.firstFree(l.gridItemsOn(page), ctx.columns, ctx.rows, w, h) ?: return null
+        val item = GridItem(newItemId(), ref, x, y, w, h, page)
         return Placed(l.copy(gridItems = l.gridItems + item), item)
     }
 
-    /** Item [itemId] moved to cell ([x], [y]), or null if it isn't there or doesn't fit. */
+    /** The last grid page holding something, or -1 when they're all empty. */
+    fun lastUsedPage(l: HomeLayout): Int = l.gridItems.maxOfOrNull { it.page } ?: -1
+
+    /** Item [itemId] moved to cell ([x], [y]) of its page, or null if it isn't there or doesn't fit. */
     fun gridMove(l: HomeLayout, itemId: String, x: Int, y: Int, ctx: LayoutMoves.Context): HomeLayout? {
         val item = l.gridItems.firstOrNull { it.id == itemId } ?: return null
-        val showing = LayoutMoves.showingGrid(l, ctx)
-        if (!GridMath.isFree(showing, ctx.columns, ctx.rows, x, y, item.spanX, item.spanY, ignoreId = itemId)) return null
+        if (!GridMath.isFree(l.gridItemsOn(item.page), ctx.columns, ctx.rows, x, y, item.spanX, item.spanY, ignoreId = itemId)) return null
         return l.copy(gridItems = l.gridItems.map { if (it.id == itemId) it.copy(x = x, y = y) else it })
     }
 
-    /** Item [itemId] resized to [spanX] x [spanY], or null if it isn't there or doesn't fit. */
+    /** Item [itemId] resized to [spanX] x [spanY], or null if it isn't there or doesn't fit on its page. */
     fun gridResize(l: HomeLayout, itemId: String, spanX: Int, spanY: Int, ctx: LayoutMoves.Context): HomeLayout? {
         val item = l.gridItems.firstOrNull { it.id == itemId } ?: return null
-        val showing = LayoutMoves.showingGrid(l, ctx)
-        if (!GridMath.isFree(showing, ctx.columns, ctx.rows, item.x, item.y, spanX, spanY, ignoreId = itemId)) return null
+        if (!GridMath.isFree(l.gridItemsOn(item.page), ctx.columns, ctx.rows, item.x, item.y, spanX, spanY, ignoreId = itemId)) return null
         return l.copy(gridItems = l.gridItems.map { if (it.id == itemId) it.copy(spanX = spanX, spanY = spanY) else it })
     }
 
@@ -174,7 +198,7 @@ internal object LayoutOps {
 
     /**
      * "Select > Create folder" from the menu of an app at [source]: the folder goes to the Apps
-     * screen when the app is from there (or one of its folders), else to the widget page.
+     * screen when the app is from there (or one of its folders), else to the grid pages.
      */
     fun folderCreateFromSelection(
         l: HomeLayout,
@@ -191,8 +215,8 @@ internal object LayoutOps {
      * - In the Apps screen ([inDrawer]) it takes the place of the first of its apps there (for an
      *   app in another folder, that folder's place). The apps leave the Apps screen's other
      *   folders; one left with a single app is dissolved, that app taking its place.
-     * - On the widget page it takes the cell of the first of its apps there, else the first free
-     *   cell; with neither, nothing is made (null). The apps leave the page's other folders.
+     * - On the grid pages it takes the cell of the first of its apps there, else the first free
+     *   cell (a new page when they're full). The apps leave the grid pages' other folders.
      *
      * Ring and dock apps stay where they are: like One UI, Home can show the same app twice.
      */

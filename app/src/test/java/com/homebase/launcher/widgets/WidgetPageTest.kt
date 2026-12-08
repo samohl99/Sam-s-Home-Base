@@ -75,7 +75,7 @@ class WidgetPageTest {
     private fun show(layout: HomeLayout = WidgetFixtures.layout(), settings: HomeSettings = HomeSettings(), page: Int = HomePages.WIDGET_PAGE) {
         model = Fixtures.model(layout = layout, settings = settings)
         compose.setContent {
-            pagerState = rememberPagerState(initialPage = page, pageCount = { HomePages.PAGE_COUNT })
+            pagerState = rememberPagerState(initialPage = page, pageCount = { HomePages.pageCount(model.layout, ui) })
             scope = rememberCoroutineScope()
             CompositionLocalProvider(LocalWidgetHost provides host) {
                 HomeScreenContent(
@@ -233,7 +233,8 @@ class WidgetPageTest {
         show(layout = Fixtures.layout())
         compose.onNodeWithText("Touch and hold an empty space to add widgets").assertIsDisplayed().performClick()
         compose.waitForIdle()
-        assertEquals(SheetRequest.Widgets(WidgetTarget.PAGE), ui.sheet)
+        // The picker now knows which grid page asked (F10): the first one here.
+        assertEquals(SheetRequest.Widgets(WidgetTarget.PAGE, gridPage = 0), ui.sheet)
     }
 
     @Test
