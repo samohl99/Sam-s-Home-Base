@@ -54,7 +54,8 @@ import com.homebase.launcher.ui.dnd.rememberDropTarget
  * Like One UI, the dock centres the apps it has and spaces them evenly: a slot left empty (an
  * app removed or uninstalled) leaves no gap and no placeholder. [apps] keeps every slot, though:
  * while something is dragged ([dnd]) each slot shows, empty ones blank, so an app can be dropped
- * into any of them. Onto another dock app swaps the two, onto an app from elsewhere takes its slot.
+ * into any of them. Onto another dock app swaps the two, onto an app from elsewhere on Home takes
+ * its slot; an app from the Apps screen goes into an empty slot only.
  *
  * Without dragging, an empty slot is filled through TalkBack: while one is empty, the dock's apps
  * offer "Add app to dock", which calls [onEmptySlotClick] with the first empty slot.
@@ -80,7 +81,10 @@ fun Dock(
 ) {
     val target = rememberDropTarget(dnd) { DockDropTarget(apps.size) }
     val iconPx = with(LocalDensity.current) { HomeDimens.IconSize.toPx() }
-    SideEffect { target.iconPx = iconPx }
+    SideEffect {
+        target.iconPx = iconPx
+        target.shownKeys = apps.map { it?.key }
+    }
     val session = dnd?.session
     val hovered = ((dnd?.hover as? Hover.Drop)?.spot as? DropSpot.Dock)?.slot
     // While something is dragged every slot shows, so it can go into an empty one too.
@@ -183,10 +187,18 @@ private fun SlotHighlight() {
     )
 }
 
-/** The dock as a drop target: apps only, into the slot under the finger. */
+/**
+ * The dock as a drop target: apps only, into the slot under the finger. An app added from the Apps
+ * screen ([DragSession.isCopy]) takes an empty slot only: over a slot whose app shows it's refused
+ * and says so, so no dock app leaves the home screen unseen. A slot whose app doesn't show (hidden
+ * or uninstalled) counts as empty.
+ */
 private class DockDropTarget(slots: Int) : DropTarget(DropTarget.PRIORITY_DOCK) {
     private val slots = arrayOfNulls<LayoutCoordinates>(slots)
     var iconPx = 0f
+
+    /** The key of the app each slot shows; null where it shows none. */
+    var shownKeys: List<String?> = emptyList()
 
     fun slot(index: Int, coordinates: LayoutCoordinates) {
         if (index in slots.indices) slots[index] = coordinates
@@ -197,7 +209,10 @@ private class DockDropTarget(slots: Int) : DropTarget(DropTarget.PRIORITY_DOCK) 
     override fun hoverAt(p: Offset, session: DragSession): Hover {
         if (session.item !is DragItem.App) return Hover.Refuse(null)
         val slot = slots.indices.firstOrNull { i -> slotBounds(i)?.let { p.x >= it.left && p.x < it.right } == true }
-        return if (slot == null) Hover.Refuse(null) else Hover.Drop(DropSpot.Dock(slot))
+            ?: return Hover.Refuse(null)
+        val held = shownKeys.getOrNull(slot)
+        if (session.isCopy && held != null && held != session.item.ref) return Hover.Refuse(R.string.dnd_dock_slot_taken)
+        return Hover.Drop(DropSpot.Dock(slot))
     }
 
     override fun landing(spot: DropSpot, session: DragSession): Rect? {

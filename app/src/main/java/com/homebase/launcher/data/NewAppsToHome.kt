@@ -66,6 +66,28 @@ class NewAppsToHome(
         }
     }
 
+    /**
+     * Forgets the apps [keys] (app keys, and their package in that profile): they were
+     * uninstalled, so installing one again puts it on the Home screen like a new app, as on One UI.
+     * Their profiles stay known, so the next app installed in one still counts as new there.
+     */
+    fun forget(keys: Collection<String>) {
+        if (keys.isEmpty()) return
+        val seen = prefs.getStringSet(KEY_APPS, null) ?: return
+        val seenApps = prefs.getStringSet(KEY_PACKAGES, null) ?: return
+        val apps = keys.mapNotNullTo(HashSet()) { LayoutOps.appOf(it) }
+        val keptSeen = seen - keys.toSet()
+        val keptApps = seenApps - apps
+        if (keptSeen.size == seen.size && keptApps.size == seenApps.size) return
+        // "#<serial>" stands for a profile all of whose known apps were forgotten (no package is "").
+        val users = seenApps.mapTo(HashSet()) { it.substringAfterLast('#') }
+        val stillKnown = keptApps.mapTo(HashSet()) { it.substringAfterLast('#') }
+        prefs.edit {
+            putStringSet(KEY_APPS, keptSeen)
+            putStringSet(KEY_PACKAGES, keptApps + (users - stillKnown).map { "#$it" })
+        }
+    }
+
     private fun place(keys: List<String>, s: HomeSettings) {
         val ctx = LayoutMoves.Context(
             shown = keys.toSet(),

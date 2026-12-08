@@ -41,6 +41,10 @@ class AppHomeActions(
     override fun gridMove(itemId: String, x: Int, y: Int) = viewModel.gridMove(itemId, x, y)
     override fun gridResize(itemId: String, spanX: Int, spanY: Int) = viewModel.gridResize(itemId, spanX, spanY)
     override fun gridRemove(itemId: String) = viewModel.gridRemove(itemId)
+    override fun removeGridPage(gridPage: Int) {
+        // Its widgets' ids are freed once the layout without them is saved.
+        viewModel.removeGridPage(gridPage).forEach(widgets::deleteWidgetId)
+    }
     override fun setSlotWidget(appWidgetId: Int?) = viewModel.setSlotWidget(appWidgetId)
 
     // ---- Folders ----
