@@ -22,10 +22,11 @@ sealed interface DropSpot {
     data class Dock(val slot: Int) : DropSpot
 
     /**
-     * On the widget page with the item's top-left corner at cell ([x], [y]). An app dropped onto
-     * another app makes a folder of the two; onto a folder it joins the folder.
+     * On grid page [page] (0 is the first, home page 3) with the item's top-left corner at cell
+     * ([x], [y]). An app dropped onto another app makes a folder of the two; onto a folder it joins
+     * the folder. A page after the last one makes a new page.
      */
-    data class Cell(val x: Int, val y: Int) : DropSpot
+    data class Cell(val x: Int, val y: Int, val page: Int = 0) : DropSpot
 
     /** Off the home screen (the "Remove" target at the top). */
     data object Remove : DropSpot

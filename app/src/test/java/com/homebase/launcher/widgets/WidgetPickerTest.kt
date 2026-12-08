@@ -63,7 +63,7 @@ class WidgetPickerTest {
         val model: HomeModel = Fixtures.model(layout = layout)
         ui.sheet = request
         compose.setContent {
-            val pagerState = rememberPagerState(initialPage = page, pageCount = { HomePages.PAGE_COUNT })
+            val pagerState = rememberPagerState(initialPage = page, pageCount = { HomePages.pageCount(model.layout, ui) })
             CompositionLocalProvider(LocalWidgetHost provides host) {
                 HomeScreenContent(
                     model = model,
@@ -185,17 +185,19 @@ class WidgetPickerTest {
         assertTrue(actions.added.single(), actions.added.single().startsWith("test.Month:PAGE:4x3"))
     }
 
+    // Since grid pages can be added (F10), a full page no longer refuses the widget: it's added at
+    // its preferred size, for a new page (the placement appends one).
     @Test
-    fun aFullPageRefusesTheWidget() {
+    fun aFullPageAddsTheWidgetForANewPage() {
         val full = (0 until 6).flatMap { y -> (0 until 4).map { x -> GridItem("item:$x,$y", Fixtures.others[(y * 4 + x) % 24].key, x, y) } }
         show(layout = WidgetFixtures.layout(items = full))
         openApp("Notas")
         // A single widget is selected straight away.
         compose.onNodeWithText("Add").performClick()
         compose.waitForIdle()
-        assertTrue(actions.added.isEmpty())
-        assertEquals("No more room on this Home screen.", ShadowToast.getTextOfLatestToast())
-        assertEquals(SheetRequest.Widgets(WidgetTarget.PAGE), ui.sheet)
+        assertEquals(listOf("test.Note:PAGE:2x2"), actions.added)
+        assertNull(ShadowToast.getTextOfLatestToast())
+        assertNull(ui.sheet)
     }
 
     @Test

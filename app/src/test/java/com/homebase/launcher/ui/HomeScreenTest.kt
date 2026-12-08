@@ -60,7 +60,7 @@ class HomeScreenTest {
     private fun showHome() {
         val model = Fixtures.model()
         compose.setContent {
-            pagerState = rememberPagerState(pageCount = { HomePages.PAGE_COUNT })
+            pagerState = rememberPagerState(pageCount = { HomePages.pageCount(model.layout, ui) })
             scope = rememberCoroutineScope()
             HomeScreenContent(
                 model = model,

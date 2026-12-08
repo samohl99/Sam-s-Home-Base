@@ -50,36 +50,34 @@ class SelectToFolderTest {
         compose.waitForIdle()
     }
 
+    // Since grid pages can be added (F10), a full first grid page no longer refuses the folder:
+    // like One UI, it goes on a new page after it.
     @Test
-    fun fromARing_withTheWidgetPageFull_saysThereIsNoSpace_andMakesNoFolder() {
+    fun fromARing_withTheWidgetPageFull_putsTheFolderOnANewPage() {
         val full = WidgetFixtures.layout() // every cell of page 3 is taken
         val actions = FakeHomeActions(layout = full, ring1 = Fixtures.ringA.take(9))
-        val h = HomeHarness(compose, actions).apply { show() }
+        HomeHarness(compose, actions).apply { show() }
         compose.onNodeWithContentDescription("A1").performTouchInput { longClick(center) }
         compose.waitForIdle()
         selectAndCreate("A3")
 
         assertTrue(actions.calls.any { it.startsWith("folderCreateFromSelection:") })
-        assertEquals("No space on the Home screen", ShadowToast.getTextOfLatestToast())
-        assertNull(h.ui.folder)
-        assertNull(h.ui.popup)
-        assertEquals(full, actions.layout)
+        assertNull(ShadowToast.getTextOfLatestToast())
+        val placed = actions.layout.gridItems.single { it.ref == FakeHomeActions.NEW_FOLDER }
+        assertEquals(1, placed.page)
+        assertEquals(0 to 0, placed.x to placed.y)
+        assertEquals(full.gridItems, actions.layout.gridItems - placed)
     }
 
+    /** When Home refuses an app (Add to Home answers no room), the message is One UI's, in Spanish. */
     @Test
     @Config(qualifiers = "es")
     fun noSpace_inSpanish() {
-        val actions = FakeHomeActions(layout = WidgetFixtures.layout(), ring1 = Fixtures.ringA.take(9))
-        HomeHarness(compose, actions).apply { show() }
-        compose.onNodeWithContentDescription("A1").performTouchInput { longClick(center) }
+        val actions = FakeHomeActions(ring1 = Fixtures.ringA.take(9)).apply { gridHasRoom = false }
+        val h = HomeHarness(compose, actions).apply { show() }
+        h.runOnUi { h.ui.popup = AppPopupRequest(Fixtures.others[0], Rect(200f, 600f, 358f, 758f), ItemSource.Drawer) }
         compose.waitForIdle()
-        compose.onNodeWithText("Seleccionar").performClick()
-        compose.waitForIdle()
-        compose.onNode(hasSetTextAction()).performTextInput("A3")
-        compose.waitForIdle()
-        compose.onNode(pickerCell("A3")).performClick()
-        compose.waitForIdle()
-        compose.onNodeWithText("Crear carpeta").performClick()
+        compose.onNodeWithText("Añadir a Inicio").performClick()
         compose.waitForIdle()
         assertEquals("No hay espacio en la pantalla Inicio", ShadowToast.getTextOfLatestToast())
     }

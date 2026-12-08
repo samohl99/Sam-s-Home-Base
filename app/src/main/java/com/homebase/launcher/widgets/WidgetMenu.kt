@@ -237,10 +237,13 @@ fun WidgetMenu(request: WidgetMenuRequest, model: HomeModel, ui: HomeUiState, ac
     }
 }
 
-/** Resizes [item] to [target], moving before growing and shrinking before moving so every step fits. */
+/**
+ * Resizes [item] to [target], moving before growing and shrinking before moving so every step fits.
+ * The cells must be free of every saved item on its page, also a hidden app's.
+ */
 private fun applyResize(item: GridItem, target: CellRect, model: HomeModel, actions: HomeActions) {
     if (target == CellRect(item.x, item.y, item.spanX, item.spanY)) return
-    val others = model.grid.map { it.item }
+    val others = model.layout.gridItemsOn(item.page)
     val cols = model.settings.gridColumns
     val rows = model.settings.gridRows
     if (!GridMath.isFree(others, cols, rows, target.x, target.y, target.spanX, target.spanY, ignoreId = item.id)) return

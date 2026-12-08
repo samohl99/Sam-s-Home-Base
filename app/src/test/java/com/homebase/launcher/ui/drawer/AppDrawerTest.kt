@@ -485,7 +485,7 @@ class AppDrawerTest {
             HomeScreenContent(
                 model = model,
                 ui = ui,
-                pagerState = rememberPagerState(pageCount = { HomePages.PAGE_COUNT }),
+                pagerState = rememberPagerState(pageCount = { HomePages.pageCount(model.layout, ui) }),
                 actions = actions,
                 modifier = Modifier.fillMaxSize().background(Fixtures.Wallpaper).padding(top = StatusBar, bottom = GestureBar),
             )

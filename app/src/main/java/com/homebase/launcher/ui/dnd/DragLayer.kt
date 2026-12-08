@@ -30,10 +30,7 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.geometry.Offset
-import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.graphics.Shadow
 import androidx.compose.ui.graphics.TransformOrigin
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.layout.ContentScale
@@ -51,6 +48,7 @@ import androidx.compose.ui.unit.sp
 import com.homebase.launcher.R
 import com.homebase.launcher.data.AppEntry
 import com.homebase.launcher.ui.folder.FolderPreview
+import com.homebase.launcher.ui.popup.popupColors
 import kotlin.math.roundToInt
 
 /**
@@ -119,20 +117,37 @@ private val AppShape = RoundedCornerShape(30)
 
 private val DropSpotRemove = Hover.Drop(DropSpot.Remove)
 
+/**
+ * The targets' strip at the top, under the status bar: near-opaque and light or dark with the
+ * system theme, like One UI's, so what's under it (icons, the widget slot's outline) doesn't show
+ * through. The status bar stays clear so its icons stay readable.
+ */
 @Composable
 private fun TopBar(content: @Composable RowScope.() -> Unit) {
     // Fades in as the item lifts.
     val appear = remember { Animatable(0f) }
     LaunchedEffect(Unit) { appear.animateTo(1f, tween(150)) }
-    Row(
+    val strip = popupColors().sheet.copy(alpha = StripAlpha)
+    Box(
         Modifier
             .fillMaxWidth()
-            .graphicsLayer { alpha = appear.value }
-            .background(Brush.verticalGradient(listOf(Color.Black.copy(alpha = 0.5f), Color.Black.copy(alpha = 0.25f), Color.Transparent)))
-            .padding(horizontal = 12.dp),
-        horizontalArrangement = Arrangement.spacedBy(8.dp),
-        content = content,
-    )
+            .graphicsLayer { alpha = appear.value },
+    ) {
+        Box(
+            Modifier
+                .fillMaxWidth()
+                .windowInsetsPadding(WindowInsets.statusBars)
+                .height(BarHeight)
+                .background(strip),
+        )
+        Row(
+            Modifier
+                .fillMaxWidth()
+                .padding(horizontal = 12.dp),
+            horizontalArrangement = Arrangement.spacedBy(8.dp),
+            content = content,
+        )
+    }
 }
 
 /** One target in the top bar: its whole half (status bar included) takes the drop. */
@@ -146,16 +161,17 @@ private fun RowScope.BarItem(
 ) {
     val target = rememberDropTarget(controller) { BarTarget(action) }
     val hovered = controller.hover == action
+    val colors = popupColors()
     val background by animateColorAsState(
         when {
-            // Dark enough that what's under the bar (the widget slot's outline...) doesn't show through.
-            !hovered -> Color(0xFF26272B).copy(alpha = 0.78f)
+            !hovered -> colors.field
             danger -> DangerColor
-            else -> Color(0xFF6A6D75).copy(alpha = 0.94f)
+            else -> colors.accent
         },
         tween(120),
         label = "bar",
     )
+    val content by animateColorAsState(if (hovered) Color.White else colors.text, tween(120), label = "barContent")
     Box(
         Modifier
             .weight(1f)
@@ -173,9 +189,9 @@ private fun RowScope.BarItem(
                 .background(background, RoundedCornerShape(50))
                 .padding(horizontal = 12.dp),
         ) {
-            Icon(painterResource(icon), contentDescription = null, tint = Color.White, modifier = Modifier.size(22.dp))
+            Icon(painterResource(icon), contentDescription = null, tint = content, modifier = Modifier.size(22.dp))
             Spacer(Modifier.width(8.dp))
-            Text(stringResource(label), style = BarLabelStyle, maxLines = 1, overflow = TextOverflow.Ellipsis)
+            Text(stringResource(label), style = BarLabelStyle, color = content, maxLines = 1, overflow = TextOverflow.Ellipsis)
         }
     }
 }
@@ -234,10 +250,9 @@ private fun DragShadow(controller: DragController, session: DragSession) {
 }
 
 private val BarHeight = 64.dp
-private val DangerColor = Color(0xFFE5484D).copy(alpha = 0.9f)
+private val DangerColor = Color(0xFFE5484D)
+private const val StripAlpha = 0.96f
 private val BarLabelStyle = TextStyle(
-    color = Color.White,
     fontSize = 15.sp,
     fontWeight = FontWeight.Medium,
-    shadow = Shadow(color = Color.Black.copy(alpha = 0.5f), offset = Offset(0f, 1f), blurRadius = 3f),
 )

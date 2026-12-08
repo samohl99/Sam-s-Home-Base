@@ -78,8 +78,9 @@ import kotlin.math.floor
 import kotlin.math.roundToInt
 
 /**
- * Page 3: One UI's standard home page, a grid of [HomeModel.settings]' columns x rows cells filling
- * the page, holding widgets, apps and folders ([HomeModel.grid]) at their cells.
+ * Grid page [gridPage] (0 is home page 3): One UI's standard home page, a grid of
+ * [HomeModel.settings]' columns x rows cells filling the page, holding the widgets, apps and
+ * folders of [HomeModel.grid] that are on it, at their cells.
  *
  * Apps: tap opens, long press opens the app menu. Folders: tap opens, long press opens edit mode
  * (there's no folder menu on the home screen yet). Widgets: long press opens the widget menu. An
@@ -88,18 +89,39 @@ import kotlin.math.roundToInt
  *
  * Drag and drop: after a long press, moving the finger picks an app, folder or widget up. Dropped
  * items need free cells (a translucent outline shows where they'd go); an app dropped onto an app
- * makes a folder of the two, onto a folder joins it.
+ * makes a folder of the two, onto a folder joins it. Cells of hidden apps' items stay taken.
+ *
+ * The first grid page also places widgets that finished adding (for all grid pages; [onWidgetPlaced]
+ * gets the grid page each went on) and cleans up removed widgets on every page.
  */
 @Composable
-fun WidgetPage(model: HomeModel, ui: HomeUiState, actions: HomeActions, modifier: Modifier = Modifier) {
+fun WidgetPage(
+    model: HomeModel,
+    ui: HomeUiState,
+    actions: HomeActions,
+    modifier: Modifier = Modifier,
+    gridPage: Int = 0,
+    onWidgetPlaced: (gridPage: Int) -> Unit = {},
+) {
     val host = rememberWidgetHost()
-    WidgetPlacementEffect(host, model, actions, WidgetTarget.PAGE)
-    WidgetPageCleanupEffect(host, model, actions)
+    if (gridPage == 0) {
+        // Once, not on every page: a placement must be handled once.
+        WidgetPlacementEffect(
+            host, model, actions, WidgetTarget.PAGE,
+            preferredPage = { ui.pendingWidgetPage.also { ui.pendingWidgetPage = null } },
+            onPlaced = onWidgetPlaced,
+        )
+        WidgetPageCleanupEffect(host, model, actions)
+    }
 
     val columns = model.settings.gridColumns.coerceAtLeast(1)
     val rows = model.settings.gridRows.coerceAtLeast(1)
     val density = LocalDensity.current
     val dnd = ui.dnd
+    val items = remember(model.grid, gridPage) { model.grid.filter { it.item.page == gridPage } }
+    // Every saved item on this page takes its cells, also a hidden or uninstalled app's.
+    val taken = remember(model.layout.gridItems, gridPage) { model.layout.gridItemsOn(gridPage) }
+    val pagerPage = HomePages.pagerPageOf(gridPage)
 
     val target = rememberDropTarget(dnd) { GridDropTarget(dnd) }
     val iconPx = with(density) { HomeDimens.IconSize.toPx() }
@@ -109,9 +131,11 @@ fun WidgetPage(model: HomeModel, ui: HomeUiState, actions: HomeActions, modifier
     val corner = with(density) { 20.dp.toPx() }
     val stroke = with(density) { 1.5.dp.toPx() }
     SideEffect {
+        target.gridPage = gridPage
         target.columns = columns
         target.rows = rows
-        target.items = model.grid
+        target.items = items
+        target.taken = taken
         target.iconPx = iconPx
         target.itemPx = itemPx
         target.insetX = insetX
@@ -119,23 +143,23 @@ fun WidgetPage(model: HomeModel, ui: HomeUiState, actions: HomeActions, modifier
     }
 
     Box(modifier) {
-        if (model.grid.isEmpty() && dnd.session == null) {
+        if (items.isEmpty() && dnd.session == null) {
             EmptyPageHint(
-                onClick = { ui.sheet = SheetRequest.Widgets(WidgetTarget.PAGE) },
+                onClick = { ui.sheet = SheetRequest.Widgets(WidgetTarget.PAGE, gridPage = gridPage) },
                 onLongClick = { if (dnd.allowsLongPress()) ui.editMode = true },
                 modifier = Modifier.align(Alignment.Center),
             )
         }
         Layout(
             content = {
-                model.grid.forEach { gi ->
+                items.forEach { gi ->
                     key(gi.item.id) {
                         Box(
                             Modifier
                                 .layoutId(gi.item)
                                 // The item being dragged leaves its cells empty.
                                 .graphicsLayer { alpha = if (dnd.session?.source == ItemSource.Grid(gi.item.id)) 0f else 1f },
-                        ) { GridCell(gi, model, ui, actions, host) }
+                        ) { GridCell(gi, model, ui, actions, host, pagerPage) }
                     }
                 }
             },
@@ -152,6 +176,7 @@ fun WidgetPage(model: HomeModel, ui: HomeUiState, actions: HomeActions, modifier
                     // Where the dragged item would go: its cells outlined, or the app or folder it would join.
                     val hover = dnd.hover as? Hover.Drop ?: return@drawBehind
                     val cell = hover.spot as? DropSpot.Cell ?: return@drawBehind
+                    if (cell.page != gridPage) return@drawBehind
                     val session = dnd.session ?: return@drawBehind
                     val cw = size.width / columns
                     val ch = size.height / rows
@@ -191,7 +216,7 @@ fun WidgetPage(model: HomeModel, ui: HomeUiState, actions: HomeActions, modifier
 }
 
 @Composable
-private fun GridCell(gi: GridItemUi, model: HomeModel, ui: HomeUiState, actions: HomeActions, host: WidgetHost) {
+private fun GridCell(gi: GridItemUi, model: HomeModel, ui: HomeUiState, actions: HomeActions, host: WidgetHost, pagerPage: Int) {
     val item = gi.item
     val context = LocalContext.current
     val source = ItemSource.Grid(item.id)
@@ -202,7 +227,7 @@ private fun GridCell(gi: GridItemUi, model: HomeModel, ui: HomeUiState, actions:
             onLongClick = { bounds ->
                 if (ui.dnd.allowsLongPress()) {
                     ui.popup = AppPopupRequest(content.app, bounds, source)
-                    ui.dnd.arm(DragItem.App(content.app), source, bounds, sourcePage = HomePages.WIDGET_PAGE)
+                    ui.dnd.arm(DragItem.App(content.app), source, bounds, sourcePage = pagerPage)
                 }
             },
             badge = model.badgeFor(content.app),
@@ -219,7 +244,7 @@ private fun GridCell(gi: GridItemUi, model: HomeModel, ui: HomeUiState, actions:
             onLongClick = { bounds ->
                 if (ui.dnd.allowsLongPress()) {
                     ui.editMode = true
-                    ui.dnd.arm(DragItem.Folder(content.folder), source, bounds, sourcePage = HomePages.WIDGET_PAGE)
+                    ui.dnd.arm(DragItem.Folder(content.folder), source, bounds, sourcePage = pagerPage)
                 }
             },
             badge = model.badgeFor(content.folder),
@@ -241,7 +266,7 @@ private fun GridCell(gi: GridItemUi, model: HomeModel, ui: HomeUiState, actions:
                             DragItem.Widget(content.appWidgetId, item.spanX, item.spanY, picture),
                             source,
                             bounds,
-                            sourcePage = HomePages.WIDGET_PAGE,
+                            sourcePage = pagerPage,
                         )
                     },
                     host = host,
@@ -262,21 +287,25 @@ private fun snapshot(host: WidgetHost, context: Context, appWidgetId: Int): Imag
 }
 
 /**
- * The widget page's grid as a drop target. An app or folder goes in the cell under the finger;
- * a widget keeps its size, at the cells nearest where its picture is. Items need free cells,
- * except an app dropped onto an app (a new folder) or onto a folder (it joins).
+ * A grid page as a drop target. An app or folder goes in the cell under the finger; a widget keeps
+ * its size, at the cells nearest where its picture is. Items need free cells (every saved item's,
+ * [taken]), except an app dropped onto an app (a new folder) or onto a folder (it joins) that shows.
  */
 private class GridDropTarget(private val dnd: DragController) : DropTarget(DropTarget.PRIORITY_PAGE) {
+    var gridPage = 0
     var columns = 4
     var rows = 6
+    /** The page's items that show. */
     var items: List<GridItemUi> = emptyList()
+    /** Every saved item on the page, showing or not. */
+    var taken: List<GridItem> = emptyList()
     var iconPx = 0f
     /** Icon, gap and one label line: an app or folder as it sits centred in its cell. */
     var itemPx = 0f
     var insetX = 0f
     var insetY = 0f
 
-    override val page: Int get() = HomePages.WIDGET_PAGE
+    override val page: Int get() = HomePages.pagerPageOf(gridPage)
 
     fun spanOf(item: DragItem): Pair<Int, Int> =
         if (item is DragItem.Widget) item.spanX.coerceIn(1, columns) to item.spanY.coerceIn(1, rows) else 1 to 1
@@ -302,8 +331,9 @@ private class GridDropTarget(private val dnd: DragController) : DropTarget(DropT
             x = (corner.x / cell.width).roundToInt().coerceIn(0, columns - sx)
             y = (corner.y / cell.height).roundToInt().coerceIn(0, rows - sy)
         }
-        val others = items.filter { it.item.id != (session.source as? ItemSource.Grid)?.itemId }
-        if (GridMath.isFree(others.map { it.item }, columns, rows, x, y, sx, sy)) return Hover.Drop(DropSpot.Cell(x, y))
+        val lifted = (session.source as? ItemSource.Grid)?.itemId
+        val others = items.filter { it.item.id != lifted }
+        if (GridMath.isFree(taken, columns, rows, x, y, sx, sy, ignoreId = lifted)) return Hover.Drop(DropSpot.Cell(x, y, gridPage))
         if (session.item is DragItem.App) {
             val onto = others.firstOrNull { it.item.overlaps(x, y, 1, 1) }
             val joins = when (val content = onto?.content) {
@@ -311,7 +341,7 @@ private class GridDropTarget(private val dnd: DragController) : DropTarget(DropT
                 is GridContent.FolderContent -> session.source != ItemSource.InFolder(content.folder.id)
                 else -> false
             }
-            if (joins) return Hover.Drop(DropSpot.Cell(x, y), merge = true)
+            if (joins) return Hover.Drop(DropSpot.Cell(x, y, gridPage), merge = true)
         }
         // Taken: it flies back.
         return Hover.Refuse(null)

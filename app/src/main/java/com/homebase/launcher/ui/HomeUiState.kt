@@ -8,6 +8,7 @@ import androidx.compose.runtime.Immutable
 import androidx.compose.runtime.Stable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableFloatStateOf
+import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.geometry.Rect
@@ -53,11 +54,16 @@ sealed interface PickPurpose {
 sealed interface SheetRequest {
     data class PickApp(val purpose: PickPurpose) : SheetRequest
 
-    /** The widget picker; with [packageName] it shows only that app's widgets (from its long-press menu). */
+    /**
+     * The widget picker; with [packageName] it shows only that app's widgets (from its long-press
+     * menu). [gridPage] is the grid page showing when it was opened (0 is home page 3; null on a
+     * ring page): a widget added for [WidgetTarget.PAGE] goes there when it has room.
+     */
     data class Widgets(
         val target: WidgetTarget = WidgetTarget.PAGE,
         val packageName: String? = null,
         val user: UserHandle? = null,
+        val gridPage: Int? = null,
     ) : SheetRequest
 }
 
@@ -72,7 +78,29 @@ class HomeUiState {
     /** Drag and drop of apps, folders and widgets (see [DragController]). */
     val dnd = DragController(this)
 
-    var editMode by mutableStateOf(false)
+    private var editModeState by mutableStateOf(false)
+
+    /** One UI's edit mode (pages shrunk, the Wallpaper / Themes / Widgets / Settings buttons). */
+    var editMode: Boolean
+        get() = editModeState
+        set(value) {
+            editModeState = value
+            // Pages added with "+" are kept only while editing; one something was put on stays.
+            if (!value) minGridPages = 0
+        }
+
+    /**
+     * Grid pages to show at least: "+" in edit mode adds an empty page after the last one. Reset
+     * when edit mode ends; a page that got something on it is saved by then (see
+     * [com.homebase.launcher.HomePages.gridPages]).
+     */
+    var minGridPages by mutableIntStateOf(0)
+
+    /**
+     * The grid page the widget being added should go on ([SheetRequest.Widgets.gridPage]), kept
+     * while it's bound and set up (system dialogs, its setup screen) until it's placed.
+     */
+    var pendingWidgetPage: Int? = null
     var popup by mutableStateOf<AppPopupRequest?>(null)
     var widgetMenu by mutableStateOf<WidgetMenuRequest?>(null)
     var folder by mutableStateOf<FolderRequest?>(null)

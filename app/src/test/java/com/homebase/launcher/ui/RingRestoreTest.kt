@@ -63,11 +63,12 @@ class RingRestoreTest {
     private var model by mutableStateOf(savedModel(ringA[0].key))
 
     private fun show() {
+        val ui = HomeUiState()
         compose.setContent {
             HomeScreenContent(
                 model = model,
-                ui = HomeUiState(),
-                pagerState = rememberPagerState(pageCount = { HomePages.PAGE_COUNT }),
+                ui = ui,
+                pagerState = rememberPagerState(pageCount = { HomePages.pageCount(model.layout, ui) }),
                 actions = actions,
                 modifier = Modifier
                     .fillMaxSize()

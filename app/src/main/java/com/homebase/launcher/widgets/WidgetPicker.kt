@@ -1,6 +1,5 @@
 package com.homebase.launcher.widgets
 
-import android.widget.Toast
 import androidx.activity.compose.BackHandler
 import androidx.compose.animation.AnimatedContent
 import androidx.compose.animation.AnimatedVisibility
@@ -74,7 +73,6 @@ import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.input.pointer.PointerEventPass
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.ContentScale
-import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalFocusManager
 import androidx.compose.ui.res.painterResource
@@ -97,6 +95,7 @@ import android.appwidget.AppWidgetHostView
 import android.view.View
 import android.widget.RemoteViews
 import com.homebase.launcher.R
+import com.homebase.launcher.data.HomeLayout
 import com.homebase.launcher.ui.HomeActions
 import com.homebase.launcher.ui.HomeModel
 import com.homebase.launcher.ui.HomeUiState
@@ -106,6 +105,19 @@ import kotlin.math.min
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.asExecutor
 import kotlinx.coroutines.launch
+
+/**
+ * The size a widget added to the grid pages gets: the largest of its sizes (by area, then width)
+ * that fits on the first page with room for one, trying [preferredPage] first, then the pages in
+ * order. Every saved item takes its cells, also a hidden app's ([HomeLayout.gridItems], not what
+ * shows). With no room anywhere it goes on a new page at its preferred size.
+ */
+internal fun pageWidgetSpans(spans: WidgetSpans, layout: HomeLayout, columns: Int, rows: Int, preferredPage: Int? = null): Pair<Int, Int> {
+    val pages = (0 until layout.gridPageCount).toList()
+    val order = listOfNotNull(preferredPage?.takeIf { it in pages }) + pages.filter { it != preferredPage }
+    return order.firstNotNullOfOrNull { WidgetSizes.spansThatFit(spans, layout.gridItemsOn(it), columns, rows) }
+        ?: (spans.spanX.coerceIn(1, columns.coerceAtLeast(1)) to spans.spanY.coerceIn(1, rows.coerceAtLeast(1)))
+}
 
 private val SheetCorner = 26.dp
 private val CardCorner = 26.dp
@@ -118,13 +130,13 @@ private val PreviewMaxHeight = 210.dp
 /**
  * One UI 8's widget picker: a full-height sheet with "Widgets", a search field and the apps that
  * have widgets (icon, name, "N widgets"). Tapping an app shows its widgets with previews and sizes;
- * tapping one selects it and "Add" puts it on the widget page or page 1's slot (one-row widgets
- * only). Opened from an app's menu ([SheetRequest.Widgets.packageName]) it shows just that app.
+ * tapping one selects it and "Add" puts it on a grid page (the one [SheetRequest.Widgets.gridPage]
+ * names when it has room, else the first with room, else a new page) or page 1's slot (one-row
+ * widgets only). Opened from an app's menu ([SheetRequest.Widgets.packageName]) it shows just that app.
  */
 @Composable
 fun WidgetPicker(request: SheetRequest.Widgets, model: HomeModel, ui: HomeUiState, actions: HomeActions) {
     val host = rememberWidgetHost()
-    val context = LocalContext.current
     val palette = widgetPalette()
     val scope = rememberCoroutineScope()
     val cells = host.cells ?: WidgetGrid.DefaultCells
@@ -153,11 +165,9 @@ fun WidgetPicker(request: SheetRequest.Widgets, model: HomeModel, ui: HomeUiStat
         val spans = WidgetSizes.spans(option.size, cells)
         when (request.target) {
             WidgetTarget.PAGE -> {
-                val fit = WidgetSizes.spansThatFit(spans, model.grid.map { it.item }, model.settings.gridColumns, model.settings.gridRows)
-                if (fit == null) {
-                    Toast.makeText(context, R.string.widgets_no_room, Toast.LENGTH_SHORT).show()
-                    return
-                }
+                val fit = pageWidgetSpans(spans, model.layout, model.settings.gridColumns, model.settings.gridRows, request.gridPage)
+                // Placed when the widget is bound (and set up): see WidgetPlacementEffect.
+                ui.pendingWidgetPage = request.gridPage
                 actions.widgetAdd(option.info, option.user, WidgetTarget.PAGE, fit.first, fit.second)
             }
             WidgetTarget.SLOT -> actions.widgetAdd(option.info, option.user, WidgetTarget.SLOT, WidgetGrid.SLOT_COLUMNS, WidgetGrid.SLOT_ROWS)

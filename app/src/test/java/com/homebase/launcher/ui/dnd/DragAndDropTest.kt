@@ -86,7 +86,7 @@ class DragAndDropTest {
     private fun show(actions: LiveLayoutActions = LiveLayoutActions(), page: Int = 0) {
         this.actions = actions
         compose.setContent {
-            pagerState = rememberPagerState(initialPage = page, pageCount = { HomePages.PAGE_COUNT })
+            pagerState = rememberPagerState(initialPage = page, pageCount = { HomePages.pageCount(actions.model.layout, ui) })
             scope = rememberCoroutineScope()
             CompositionLocalProvider(LocalWidgetHost provides host) {
                 HomeScreenContent(

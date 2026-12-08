@@ -24,8 +24,9 @@ import com.homebase.launcher.ui.dnd.MoveResult
  * - Dock onto dock swaps. Anything else onto a dock app takes its slot, and the dock app goes
  *   where the dragged app was if that was a ring, a widget page cell or a home screen folder
  *   (an app added from the Apps screen replaces it).
- * - On the widget page an item needs free cells; an app dropped onto an app makes a folder of the
- *   two, onto a folder joins it.
+ * - On a grid page an item needs free cells (also those of hidden or uninstalled apps' items,
+ *   which keep them); an app dropped onto an app makes a folder of the two, onto a folder joins it.
+ *   An item can go on a new page after the last one holding something.
  * - A ring keeps the app at its front unless that app is the one moving; then the app that slides
  *   into its place is in front (so the ring never seems to spin after a drop).
  */
@@ -79,7 +80,7 @@ object LayoutMoves {
         if (to is DropSpot.Dock && from is ItemSource.Dock && from.slot == to.slot) return Result.Moved(layout, rings)
         if (to is DropSpot.Cell && from is ItemSource.InFolder) {
             // Back onto its own folder: nothing to do (and taking it out could dissolve the folder).
-            val onto = showingGrid(layout, ctx).firstOrNull { it.overlaps(to.x, to.y, 1, 1) }
+            val onto = showingGrid(layout, ctx).firstOrNull { it.page == to.page && it.overlaps(to.x, to.y, 1, 1) }
             if (onto?.ref == from.folderId) return refused
         }
 
@@ -156,7 +157,10 @@ object LayoutMoves {
     /** The apps a ring shows, in order: installed and not hidden, up to its maximum. */
     fun displayed(ring: SavedRing?, ctx: Context, max: Int): List<String> = LayoutOps.displayed(ring, ctx.shown, max)
 
-    /** Items on the widget page that show; placements of uninstalled apps don't block cells. */
+    /**
+     * Grid page items that show (an app dropped there can join them). Items that don't show still
+     * take their cells: free cells are worked out from every saved item.
+     */
     fun showingGrid(layout: HomeLayout, ctx: Context): List<GridItem> = layout.gridItems.filter { item ->
         when {
             Refs.isWidget(item.ref) -> true
@@ -218,17 +222,22 @@ object LayoutMoves {
     private fun removeFromFolder(l: HomeLayout, folderId: String, key: String): HomeLayout =
         LayoutOps.withoutApps(l, folderId, setOf(key))
 
-    /** [ref] placed on the widget page at [to], or null if it doesn't fit there. */
+    /**
+     * [ref] placed on grid page [DropSpot.Cell.page] at [to], or null if it doesn't fit there. A page
+     * past the last one holding something (once the item has left its old cells) is the page after
+     * it: a new page, never one with empty pages before it.
+     */
     private fun placeOnGrid(l: HomeLayout, ref: String, to: DropSpot.Cell, hole: GridItem?, ctx: Context): HomeLayout? {
         val spanX = hole?.spanX ?: 1
         val spanY = hole?.spanY ?: 1
-        val showing = showingGrid(l, ctx)
-        if (GridMath.isFree(showing, ctx.columns, ctx.rows, to.x, to.y, spanX, spanY)) {
-            val item = hole?.copy(x = to.x, y = to.y) ?: GridItem(Refs.newItemId(), ref, to.x, to.y, spanX, spanY)
+        val page = to.page.coerceIn(0, LayoutOps.lastUsedPage(l) + 1)
+        if (GridMath.isFree(l.gridItemsOn(page), ctx.columns, ctx.rows, to.x, to.y, spanX, spanY)) {
+            val item = hole?.copy(x = to.x, y = to.y, page = page) ?: GridItem(Refs.newItemId(), ref, to.x, to.y, spanX, spanY, page)
             return l.copy(gridItems = l.gridItems + item)
         }
         if (!Refs.isApp(ref) || spanX != 1 || spanY != 1) return null
-        val onto = showing.firstOrNull { it.overlaps(to.x, to.y, 1, 1) } ?: return null
+        // Taken: by an app or folder that shows, the dropped app joins it. A hidden app's cell stays its own.
+        val onto = showingGrid(l, ctx).firstOrNull { it.page == page && it.overlaps(to.x, to.y, 1, 1) } ?: return null
         return when {
             Refs.isFolder(onto.ref) -> {
                 val folder = l.folders[onto.ref] ?: return null

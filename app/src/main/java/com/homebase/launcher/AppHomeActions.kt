@@ -36,7 +36,7 @@ class AppHomeActions(
     override fun dockSet(slot: Int, key: String?) = viewModel.dockSet(slot, key)
 
     // ---- Widget page and slot ----
-    override fun gridAdd(ref: String, spanX: Int, spanY: Int) = viewModel.gridAdd(ref, spanX, spanY)
+    override fun gridAdd(ref: String, spanX: Int, spanY: Int, page: Int?) = viewModel.gridAdd(ref, spanX, spanY, page)
     override fun gridMove(itemId: String, x: Int, y: Int) = viewModel.gridMove(itemId, x, y)
     override fun gridResize(itemId: String, spanX: Int, spanY: Int) = viewModel.gridResize(itemId, spanX, spanY)
     override fun gridRemove(itemId: String) = viewModel.gridRemove(itemId)

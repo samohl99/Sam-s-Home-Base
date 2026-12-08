@@ -1,0 +1,5 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <!-- Edit mode's last home page: adds an empty page after the last one (One UI's "+" page). -->
+    <string name="home_add_page">Add page</string>
+</resources>
