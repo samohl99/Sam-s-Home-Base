@@ -268,9 +268,12 @@ class AppPopupTest {
 
         compose.onNodeWithText("Create folder").performClick()
         compose.waitForIdle()
-        assertTrue("folderCreate:Folder:${a1.key},${Fixtures.ringA[2].key}:false" in actions.calls)
+        assertTrue("folderCreateFromSelection:Folder:${a1.key},${Fixtures.ringA[2].key}:${ItemSource.Ring(0)}" in actions.calls)
         assertNull(h.ui.popup)
-        assertEquals(FolderRequest(FakeHomeActions.NEW_FOLDER, anchor, ItemSource.Grid("")), h.ui.folder)
+        // From a ring the folder goes to the widget page (the ring keeps its apps: One UI lets Home
+        // show an app twice), and it opens as that page's item.
+        val item = actions.layout.gridItems.single { it.ref == FakeHomeActions.NEW_FOLDER }
+        assertEquals(FolderRequest(FakeHomeActions.NEW_FOLDER, anchor, ItemSource.Grid(item.id)), h.ui.folder)
         compose.onNodeWithContentDescription("Folder name").assertExists()
     }
 

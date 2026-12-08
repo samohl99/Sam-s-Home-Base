@@ -1,19 +1,17 @@
 package com.homebase.launcher
 
 import android.app.Application
+import android.content.pm.LauncherApps
+import android.util.Log
 import androidx.lifecycle.AndroidViewModel
 import androidx.lifecycle.viewModelScope
 import com.homebase.launcher.data.AppEntry
-import com.homebase.launcher.data.DefaultLayout
-import com.homebase.launcher.data.DefaultRingApps
 import com.homebase.launcher.data.DrawerSort
-import com.homebase.launcher.data.Folder
-import com.homebase.launcher.data.GridItem
-import com.homebase.launcher.data.GridMath
 import com.homebase.launcher.data.HomeLayout
 import com.homebase.launcher.data.HomeSettings
 import com.homebase.launcher.data.Refs
 import com.homebase.launcher.data.SavedRing
+import com.homebase.launcher.ui.CreatedFolder
 import com.homebase.launcher.ui.DrawerItem
 import com.homebase.launcher.ui.FolderUi
 import com.homebase.launcher.ui.GridContent
@@ -27,21 +25,30 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.combine
+import kotlinx.coroutines.flow.filter
 import kotlinx.coroutines.flow.filterNotNull
-import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.flowOn
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 
-/** What one ring page shows: its installed apps in ring order and the app that was last at the front. */
+/**
+ * What one ring page shows: its installed apps in ring order and the app at the front (the one
+ * saved when the ring last stopped or, while that one doesn't show, the one that slid into its place).
+ */
 data class RingPageUi(val spec: RingPageSpec, val apps: List<AppEntry>, val frontKey: String?)
 
+/**
+ * The home screen's data: [model] for the UI, and every change the UI asks for, worked out by
+ * [LayoutOps] (and [LayoutMoves] for drag and drop) and saved in the stores.
+ */
 class HomeViewModel(application: Application) : AndroidViewModel(application) {
 
     val graph = LauncherGraph.get(application)
     private val rings = graph.rings
     private val layoutStore = graph.layout
     private val settingsStore = graph.settings
+    private val launcherApps = application.getSystemService(LauncherApps::class.java)
 
     val model: StateFlow<HomeModel> =
         combine(graph.apps.apps, rings.state, layoutStore.state, settingsStore.state, graph.badges.counts) { apps, saved, layout, settings, badges ->
@@ -51,111 +58,134 @@ class HomeViewModel(application: Application) : AndroidViewModel(application) {
             .stateIn(viewModelScope, SharingStarted.Eagerly, buildHomeModel(null, emptyMap(), HomeLayout(), HomeSettings(), emptyMap()))
 
     init {
-        // First run: fill empty rings, the dock and the apps screen's folders with sensible defaults.
         viewModelScope.launch {
-            val apps = graph.apps.apps.filterNotNull().first { it.isNotEmpty() }
-            val saved = rings.state.value
-            val missing = HomePages.rings.filter { it.id !in saved }
-            if (missing.isNotEmpty()) {
-                val used = saved.values.flatMap { it.keys }.toSet()
-                val picks = DefaultRingApps.pick(apps, missing.map { it.id to it.maxApps }, used)
-                picks.forEach { (pageId, keys) -> rings.update(pageId) { SavedRing(keys, keys.firstOrNull()) } }
-            }
-            if (!layoutStore.state.value.initialized) {
-                val dock = DefaultLayout.dock(apps)
-                val folders = DefaultLayout.drawerFolders(apps).map { (name, keys) -> Folder(Refs.newFolderId(), name, 0, keys) }
-                layoutStore.update { l ->
-                    if (l.initialized) {
-                        l
-                    } else {
-                        l.copy(
-                            initialized = true,
-                            dock = dock,
-                            folders = l.folders + folders.associateBy { it.id },
-                            drawerOrder = folders.map { it.id } + l.drawerOrder,
-                        )
-                    }
-                }
-            }
+            graph.apps.apps.filterNotNull().filter { it.isNotEmpty() }.collect { apps -> onAppsChanged(apps) }
         }
     }
+
+    /**
+     * Each time the installed apps change: the first-run defaults (once: rings, dock, the Apps
+     * screen's folders and order), then saved items of apps that changed their launcher activity
+     * re-pointed, then new apps added at the end of the Apps screen's custom order.
+     */
+    private suspend fun onAppsChanged(apps: List<AppEntry>) {
+        val newRings = LayoutOps.seedRings(rings.state.value, apps)
+        if (newRings.isNotEmpty()) rings.replace(newRings)
+        layoutStore.update { LayoutOps.seedLayout(it, apps) }
+        repointChangedApps(apps)
+        val keys = apps.map { it.key }
+        layoutStore.update { LayoutOps.appendNewApps(it, keys) }
+    }
+
+    /**
+     * Apps that switched their launcher activity (another icon, a renamed main activity) keep
+     * their places on the rings, dock, widget page, folders and Apps screen, and stay hidden.
+     */
+    private suspend fun repointChangedApps(apps: List<AppEntry>) {
+        val hidden = settingsStore.state.value.hiddenApps
+        val known = LayoutOps.savedAppKeys(layoutStore.state.value, rings.state.value, hidden)
+        val renames = withContext(Dispatchers.IO) {
+            LayoutOps.keyRenames(known, apps.map { it.key }) { candidates -> mainActivityKey(candidates, apps) }
+        }
+        if (renames.isEmpty()) return
+        Log.i(TAG, "Re-pointing ${renames.size} saved app(s) to their new launcher activity")
+        layoutStore.update { LayoutOps.renameKeys(it, renames) }
+        val before = rings.state.value
+        rings.replace(before.mapValues { (_, ring) -> LayoutOps.renameKeys(ring, renames) }.filter { (id, ring) -> before[id] != ring })
+        settingsStore.update { s -> s.copy(hiddenApps = LayoutOps.renameHidden(s.hiddenApps, renames, known)) }
+    }
+
+    /** Of one app's launcher activities ([candidates], app keys), the one the system lists first. Blocking. */
+    private fun mainActivityKey(candidates: List<String>, apps: List<AppEntry>): String {
+        if (candidates.size == 1) return candidates[0]
+        val app = apps.firstOrNull { it.key == candidates[0] } ?: return candidates[0]
+        val main = try {
+            launcherApps.getActivityList(app.packageName, app.user).firstOrNull()?.componentName?.flattenToShortString()
+        } catch (e: SecurityException) {
+            Log.w(TAG, "Can't list ${app.packageName}'s activities", e)
+            null
+        } catch (e: IllegalStateException) {
+            Log.w(TAG, "Can't list ${app.packageName}'s activities", e)
+            null
+        }
+        return candidates.firstOrNull { it.substringBeforeLast('#') == main } ?: candidates[0]
+    }
+
+    /** App keys that show on the home screen now: installed and not hidden. */
+    private fun shownApps(): Set<String> {
+        val hidden = settingsStore.state.value.hiddenApps
+        return graph.apps.apps.value.orEmpty().mapNotNullTo(HashSet()) { app -> app.key.takeIf { it !in hidden } }
+    }
+
+    /** What layout edits need besides the saved layout: the apps that show, the widget page's grid. */
+    private fun editContext(): LayoutMoves.Context {
+        val settings = settingsStore.state.value
+        return LayoutMoves.Context(
+            shown = shownApps(),
+            columns = settings.gridColumns,
+            rows = settings.gridRows,
+            folderName = getApplication<Application>().getString(R.string.drawer_new_folder),
+        )
+    }
+
+    /** Applies [edit] to the layout and saves it; false (and nothing changed) when [edit] returns null. */
+    private fun editLayout(edit: (HomeLayout) -> HomeLayout?): Boolean {
+        var done = false
+        layoutStore.update { l -> edit(l).also { done = it != null } ?: l }
+        return done
+    }
+
+    private fun maxApps(pageId: Int): Int? = HomePages.rings.firstOrNull { it.id == pageId }?.maxApps
 
     // ---- Rings ----
 
     fun onFrontChanged(pageId: Int, key: String) {
-        rings.update(pageId) { ring -> (ring ?: SavedRing(emptyList(), null)).copy(frontKey = key) }
+        rings.update(pageId) { ring -> LayoutOps.ringFront(ring, key) }
     }
 
     fun ringReplace(pageId: Int, oldKey: String, newKey: String) {
-        rings.update(pageId) { ring ->
-            val r = ring ?: SavedRing(emptyList(), null)
-            val keys = r.keys.map { if (it == oldKey) newKey else it }.distinct()
-            r.copy(keys = keys, frontKey = if (r.frontKey == oldKey) newKey else r.frontKey)
-        }
+        rings.update(pageId) { ring -> LayoutOps.ringReplace(ring, oldKey, newKey) }
     }
 
+    /** Ignored when the ring is full (see [LayoutOps.ringAdd]). */
     fun ringAdd(pageId: Int, afterKey: String?, newKey: String) {
-        val max = HomePages.rings.first { it.id == pageId }.maxApps
-        rings.update(pageId) { ring ->
-            val r = ring ?: SavedRing(emptyList(), null)
-            if (newKey in r.keys || shownOnRing(pageId) >= max) return@update r
-            val keys = r.keys.toMutableList()
-            val at = afterKey?.let { keys.indexOf(it) } ?: -1
-            if (at >= 0) keys.add(at + 1, newKey) else keys.add(newKey)
-            r.copy(keys = keys, frontKey = r.frontKey ?: newKey)
-        }
+        val max = maxApps(pageId) ?: return
+        val shown = shownApps()
+        rings.update(pageId) { ring -> LayoutOps.ringAdd(ring, afterKey, newKey, shown, max) }
     }
 
     fun ringRemove(pageId: Int, key: String) {
+        val max = maxApps(pageId) ?: return
+        val shown = shownApps()
         // The ring doesn't turn: the app that slides into the removed one's place comes to the front.
-        val shown = model.value.pages.firstOrNull { it.spec.id == pageId }?.apps.orEmpty().map { it.key }
-        rings.update(pageId) { ring ->
-            val r = ring ?: SavedRing(emptyList(), null)
-            val front = if (r.frontKey != key) r.frontKey else shown.getOrNull(shown.indexOf(key) + 1) ?: shown.firstOrNull { it != key }
-            r.copy(keys = r.keys - key, frontKey = front)
-        }
+        rings.update(pageId) { ring -> LayoutOps.ringRemove(ring, key, shown, max) }
     }
-
-    private fun shownOnRing(pageId: Int): Int = model.value.pages.firstOrNull { it.spec.id == pageId }?.apps?.size ?: 0
 
     // ---- Dock ----
 
     fun dockSet(slot: Int, key: String?) {
-        if (slot !in 0 until HomeLayout.DOCK_SLOTS) return
-        layoutStore.update { l -> l.copy(dock = l.dock.toMutableList().also { it[slot] = key }) }
+        layoutStore.update { l -> LayoutOps.dockSet(l, slot, key) }
     }
 
     // ---- Widget page grid and page 1's slot ----
 
-    /** Grid items that are actually showing; placements of uninstalled apps don't block cells. */
-    private fun occupied(): List<GridItem> = model.value.grid.map { it.item }
-
     fun gridAdd(ref: String, spanX: Int = 1, spanY: Int = 1): Boolean {
-        val s = settingsStore.state.value
-        val (x, y) = GridMath.firstFree(occupied(), s.gridColumns, s.gridRows, spanX, spanY) ?: return false
-        val item = GridItem(Refs.newItemId(), ref, x, y, spanX.coerceIn(1, s.gridColumns), spanY.coerceIn(1, s.gridRows))
-        layoutStore.update { l -> l.copy(gridItems = l.gridItems + item) }
-        return true
+        val ctx = editContext()
+        return editLayout { l -> LayoutOps.placeInFirstFreeCell(l, ref, spanX, spanY, ctx)?.layout }
     }
 
     fun gridMove(itemId: String, x: Int, y: Int): Boolean {
-        val s = settingsStore.state.value
-        val item = layoutStore.state.value.gridItems.firstOrNull { it.id == itemId } ?: return false
-        if (!GridMath.isFree(occupied(), s.gridColumns, s.gridRows, x, y, item.spanX, item.spanY, ignoreId = itemId)) return false
-        layoutStore.update { l -> l.copy(gridItems = l.gridItems.map { if (it.id == itemId) it.copy(x = x, y = y) else it }) }
-        return true
+        val ctx = editContext()
+        return editLayout { l -> LayoutOps.gridMove(l, itemId, x, y, ctx) }
     }
 
     fun gridResize(itemId: String, spanX: Int, spanY: Int): Boolean {
-        val s = settingsStore.state.value
-        val item = layoutStore.state.value.gridItems.firstOrNull { it.id == itemId } ?: return false
-        if (!GridMath.isFree(occupied(), s.gridColumns, s.gridRows, item.x, item.y, spanX, spanY, ignoreId = itemId)) return false
-        layoutStore.update { l -> l.copy(gridItems = l.gridItems.map { if (it.id == itemId) it.copy(spanX = spanX, spanY = spanY) else it }) }
-        return true
+        val ctx = editContext()
+        return editLayout { l -> LayoutOps.gridResize(l, itemId, spanX, spanY, ctx) }
     }
 
     fun gridRemove(itemId: String) {
-        layoutStore.update { l -> l.copy(gridItems = l.gridItems.filterNot { it.id == itemId }) }
+        layoutStore.update { l -> LayoutOps.gridRemove(l, itemId) }
     }
 
     fun setSlotWidget(appWidgetId: Int?) {
@@ -164,76 +194,33 @@ class HomeViewModel(application: Application) : AndroidViewModel(application) {
 
     // ---- Folders ----
 
+    /** A new folder in the Apps screen ([inDrawer]) or on the widget page: its id, or "" when there's no room (nothing is made). */
     fun folderCreate(name: String, keys: List<String>, inDrawer: Boolean): String {
-        val folder = Folder(Refs.newFolderId(), name, 0, keys.distinct())
-        layoutStore.update { l ->
-            val folders = l.folders + (folder.id to folder)
-            if (inDrawer) {
-                val order = l.drawerOrder.toMutableList()
-                val at = order.indexOfFirst { it in folder.keys }
-                order.removeAll { it in folder.keys }
-                if (at >= 0) order.add(at.coerceAtMost(order.size), folder.id) else order.add(folder.id)
-                l.copy(folders = folders, drawerOrder = order)
-            } else {
-                l.copy(folders = folders)
-            }
-        }
-        if (!inDrawer) {
-            // Take the place of the first member already on the widget page, else the first free cell.
-            val grid = layoutStore.state.value.gridItems
-            val first = grid.firstOrNull { it.ref in folder.keys && it.spanX == 1 && it.spanY == 1 }
-            if (first != null) {
-                layoutStore.update { l ->
-                    l.copy(gridItems = l.gridItems.mapNotNull { g ->
-                        when {
-                            g.id == first.id -> g.copy(ref = folder.id)
-                            g.ref in folder.keys -> null
-                            else -> g
-                        }
-                    })
-                }
-            } else {
-                gridAdd(folder.id)
-            }
-        }
-        return folder.id
+        val ctx = editContext()
+        return createFolder { l -> LayoutOps.folderCreate(l, name, keys, inDrawer, ctx) }?.folderId.orEmpty()
     }
 
-    fun folderRename(folderId: String, name: String) = updateFolder(folderId) { it.copy(name = name) }
-
-    fun folderSetColor(folderId: String, color: Int) = updateFolder(folderId) { it.copy(color = color) }
-
-    fun folderAdd(folderId: String, keys: List<String>) = updateFolder(folderId) { it.copy(keys = (it.keys + keys).distinct()) }
-
-    fun folderRemove(folderId: String, key: String) {
-        val folder = layoutStore.state.value.folders[folderId] ?: return
-        val left = folder.keys - key
-        if (left.size > 1) {
-            updateFolder(folderId) { it.copy(keys = left) }
-        } else {
-            dissolveFolder(folderId, left.firstOrNull())
-        }
+    /** "Select > Create folder" from an app at [source] (see [LayoutOps.folderCreateFromSelection]); null when there's no room. */
+    fun folderCreateFromSelection(name: String, keys: List<String>, source: ItemSource): CreatedFolder? {
+        val ctx = editContext()
+        return createFolder { l -> LayoutOps.folderCreateFromSelection(l, name, keys, source, ctx) }
     }
 
-    fun folderDelete(folderId: String) = dissolveFolder(folderId, null)
-
-    /** Removes a folder; its last app (if any) takes the folder's place, like One UI. */
-    private fun dissolveFolder(folderId: String, keep: String?) {
-        layoutStore.update { l ->
-            l.copy(
-                folders = l.folders - folderId,
-                drawerOrder = l.drawerOrder.mapNotNull { if (it == folderId) keep else it },
-                gridItems = l.gridItems.mapNotNull { g -> if (g.ref == folderId) keep?.let { g.copy(ref = it) } else g },
-            )
-        }
+    private fun createFolder(create: (HomeLayout) -> LayoutOps.Created?): CreatedFolder? {
+        var created: CreatedFolder? = null
+        editLayout { l -> create(l).also { created = it?.folder }?.layout }
+        return created
     }
 
-    private fun updateFolder(folderId: String, transform: (Folder) -> Folder) {
-        layoutStore.update { l ->
-            val f = l.folders[folderId] ?: return@update l
-            l.copy(folders = l.folders + (folderId to transform(f)))
-        }
-    }
+    fun folderRename(folderId: String, name: String) = layoutStore.update { LayoutOps.folderRename(it, folderId, name) }
+
+    fun folderSetColor(folderId: String, color: Int) = layoutStore.update { LayoutOps.folderSetColor(it, folderId, color) }
+
+    fun folderAdd(folderId: String, keys: List<String>) = layoutStore.update { LayoutOps.folderAdd(it, folderId, keys) }
+
+    fun folderRemove(folderId: String, key: String) = layoutStore.update { LayoutOps.folderRemove(it, folderId, key) }
+
+    fun folderDelete(folderId: String) = layoutStore.update { LayoutOps.folderDelete(it, folderId) }
 
     // ---- Apps screen ----
 
@@ -242,11 +229,8 @@ class HomeViewModel(application: Application) : AndroidViewModel(application) {
     }
 
     fun drawerMove(ref: String, toIndex: Int) {
-        // The custom order as shown now (new apps included), with [ref] moved.
-        val order = model.value.drawer.map { it.id }.toMutableList()
-        if (!order.remove(ref)) return
-        order.add(toIndex.coerceIn(0, order.size), ref)
-        layoutStore.update { l -> l.copy(drawerOrder = order, drawerSort = DrawerSort.CUSTOM) }
+        val shown = model.value.drawer.map { it.id }
+        layoutStore.update { l -> LayoutOps.drawerMove(l, shown, ref, toIndex) ?: l }
     }
 
     // ---- Drag and drop ----
@@ -259,16 +243,8 @@ class HomeViewModel(application: Application) : AndroidViewModel(application) {
      * Refused while the home screen layout is locked.
      */
     fun moveItem(ref: String, from: ItemSource, to: DropSpot): MoveResult {
-        val settings = settingsStore.state.value
-        if (settings.lockLayout) return MoveResult.REFUSED
-        val shown = graph.apps.apps.value.orEmpty().mapNotNullTo(HashSet()) { app -> app.key.takeIf { it !in settings.hiddenApps } }
-        val ctx = LayoutMoves.Context(
-            shown = shown,
-            columns = settings.gridColumns,
-            rows = settings.gridRows,
-            folderName = getApplication<Application>().getString(R.string.drawer_new_folder),
-        )
-        return moves.move(ref, from, to, ctx)
+        if (settingsStore.state.value.lockLayout) return MoveResult.REFUSED
+        return moves.move(ref, from, to, editContext())
     }
 
     // ---- Settings ----
@@ -277,6 +253,10 @@ class HomeViewModel(application: Application) : AndroidViewModel(application) {
 
     fun setHidden(key: String, hidden: Boolean) =
         settingsStore.update { s -> s.copy(hiddenApps = if (hidden) s.hiddenApps + key else s.hiddenApps - key) }
+
+    private companion object {
+        const val TAG = "HomeViewModel"
+    }
 }
 
 /** Builds what the home screen shows from the saved layout and the installed apps. */
@@ -295,11 +275,13 @@ internal fun buildHomeModel(
     val pages = HomePages.rings.map { spec ->
         val ring = saved[spec.id]
         val planet = settings.planetSizeFor(spec.id)
+        // Uninstalled and hidden apps drop out; their keys stay saved in case they come back.
+        val shown = ring?.keys.orEmpty().mapNotNull { byKey[it] }.take(spec.maxApps)
         RingPageUi(
             spec = if (planet == 1f) spec else spec.copy(config = spec.config.copy(planetScale = spec.config.planetScale * planet)),
-            // Uninstalled and hidden apps drop out; their keys stay saved in case they come back.
-            apps = ring?.keys.orEmpty().mapNotNull { byKey[it] }.take(spec.maxApps),
-            frontKey = ring?.frontKey,
+            apps = shown,
+            // While the saved front app doesn't show, the app that slid into its place is in front.
+            frontKey = LayoutOps.shownFront(ring?.keys.orEmpty(), ring?.frontKey, shown.mapTo(HashSet()) { it.key }),
         )
     }
 

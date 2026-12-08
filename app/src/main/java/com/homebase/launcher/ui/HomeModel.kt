@@ -53,6 +53,10 @@ sealed interface GridContent {
 @Immutable
 data class GridItemUi(val item: GridItem, val content: GridContent)
 
+/** A folder just made: its id, and its widget page item ([gridItemId]; null in the Apps screen). */
+@Immutable
+data class CreatedFolder(val folderId: String, val gridItemId: String?)
+
 /**
  * Everything the home screen shows, built by HomeViewModel (and by hand in tests).
  * Composables read this and call [HomeActions]; they never touch stores directly.
@@ -126,8 +130,18 @@ interface HomeActions {
     fun setSlotWidget(appWidgetId: Int?) {}
 
     // ---- Folders ----
-    /** Creates a folder and places it in the apps screen ([inDrawer]) or on the widget page. Returns its id. */
+    /**
+     * Creates a folder and places it in the apps screen ([inDrawer]) or on the widget page. Returns
+     * its id, or "" when the widget page has no room (nothing is made then).
+     */
     fun folderCreate(name: String, keys: List<String>, inDrawer: Boolean): String = ""
+    /**
+     * "Select > Create folder" from the menu of an app at [source]: the folder goes to the Apps
+     * screen when [source] is the Apps screen or one of its folders, else to the widget page, and
+     * the apps leave that screen's other folders (ring and dock apps stay where they are). Null
+     * when the widget page has no room (nothing is made then).
+     */
+    fun folderCreateFromSelection(name: String, keys: List<String>, source: ItemSource): CreatedFolder? = null
     fun folderRename(folderId: String, name: String) {}
     fun folderSetColor(folderId: String, color: Int) {}
     fun folderAdd(folderId: String, keys: List<String>) {}

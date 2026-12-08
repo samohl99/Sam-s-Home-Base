@@ -135,16 +135,8 @@ fun AppPopupLayer(model: HomeModel, ui: HomeUiState, actions: HomeActions) {
 /**
  * The long-press menu of an app, One UI 8 style: a frosted rounded card above the icon (below
  * when there's no room) with the app's shortcuts on top and a row of buttons underneath, over a
- * light dim that leaves the pressed icon showing. Prefer [AppPopupLayer], which also animates
- * the menu out.
+ * light dim that leaves the pressed icon showing.
  */
-@Composable
-fun AppPopup(request: AppPopupRequest, model: HomeModel, ui: HomeUiState, actions: HomeActions) {
-    val progress = remember(request) { Animatable(0f) }
-    LaunchedEffect(request) { progress.animateTo(1f, tween(220, easing = OneUiEaseOut)) }
-    AppPopupContent(request, model, ui, actions) { progress.value }
-}
-
 @Composable
 private fun AppPopupContent(
     request: AppPopupRequest,
@@ -230,10 +222,16 @@ private fun AppPopupContent(
     }
 }
 
-/** "Select": pick apps (this one ticked already) and put them in a new folder, which then opens. */
+/**
+ * "Select": pick apps (this one ticked already) and put them in a new folder, which then opens.
+ * From the Apps screen (or one of its folders) the folder goes there, else to the widget page;
+ * with no room there nothing is made and One UI's "no space" message shows.
+ */
 @Composable
 private fun SelectForFolder(request: AppPopupRequest, model: HomeModel, ui: HomeUiState, actions: HomeActions, progress: () -> Float) {
+    val context = LocalContext.current
     val folderName = stringResource(R.string.popup_folder_name)
+    val noSpace = stringResource(R.string.popup_no_space)
     val hidden = model.settings.hiddenApps
     val apps = remember(model.apps, hidden) { model.apps.filter { it.key !in hidden } }
     SelectAppsSheet(
@@ -241,13 +239,13 @@ private fun SelectForFolder(request: AppPopupRequest, model: HomeModel, ui: Home
         initiallySelected = request.app.key,
         onDismiss = { ui.popup = null },
         onCreateFolder = { keys ->
-            val inDrawer = request.source == ItemSource.Drawer
             ui.popup = null
-            val id = actions.folderCreate(folderName, keys, inDrawer)
-            if (id.isNotEmpty()) {
-                // Off the apps screen the folder goes to the widget page; its grid item id isn't known yet.
-                val where = if (inDrawer) ItemSource.Drawer else ItemSource.Grid(itemId = "")
-                ui.folder = FolderRequest(id, request.anchor, where)
+            val created = actions.folderCreateFromSelection(folderName, keys, request.source)
+            if (created == null) {
+                Toast.makeText(context, noSpace, Toast.LENGTH_SHORT).show()
+            } else {
+                val where = created.gridItemId?.let { ItemSource.Grid(it) } ?: ItemSource.Drawer
+                ui.folder = FolderRequest(created.folderId, request.anchor, where)
             }
         },
         modifier = Modifier.graphicsLayer { alpha = progress() },

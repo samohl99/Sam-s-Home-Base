@@ -46,7 +46,9 @@ internal fun WidgetPlacementEffect(host: WidgetHost, model: HomeModel, actions: 
 
 /**
  * Removes widget page items whose widgets the system deleted (their app was uninstalled), and once
- * per process frees widget ids nothing uses (left behind by a crash mid-add).
+ * per process frees widget ids nothing uses (left behind by a crash mid-add). Nothing is freed
+ * while part of the saved layout couldn't be read
+ * ([com.homebase.launcher.data.HomeLayout.loadFailed]): that part may still use some of them.
  */
 @Composable
 internal fun WidgetPageCleanupEffect(host: WidgetHost, model: HomeModel, actions: HomeActions) {
@@ -57,6 +59,7 @@ internal fun WidgetPageCleanupEffect(host: WidgetHost, model: HomeModel, actions
     }
     // Only a model built from the saved layout and the loaded apps (never the empty start-up one).
     val ready = !model.loading && model.layout.initialized
+    val canFreeUnused = !model.layout.loadFailed
     val used = remember(model.layout) {
         model.layout.gridItems.mapNotNullTo(HashSet()) { Refs.widgetId(it.ref) } + listOfNotNull(model.layout.slotWidgetId)
     }
@@ -64,7 +67,7 @@ internal fun WidgetPageCleanupEffect(host: WidgetHost, model: HomeModel, actions
         if (!ready) return@LaunchedEffect
         val gone = host.goneIds(widgets.mapTo(HashSet()) { it.second })
         widgets.filter { it.second in gone }.forEach { (itemId, _) -> currentActions.gridRemove(itemId) }
-        host.deleteUnused(used)
+        if (canFreeUnused) host.deleteUnused(used)
     }
 }
 
