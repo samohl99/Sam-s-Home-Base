@@ -17,7 +17,8 @@ data class RingConfig(
     val planetScale: Float = 0.80f,
     /**
      * Radius of the planet's sphere as a fraction of the image width. Apps behind the planet can't be
-     * tapped through this circle, and the placeholder is drawn at this size.
+     * tapped through this circle (nor wherever else the image is opaque), and the placeholder is
+     * drawn at this size.
      */
     val planetSphereRadius: Float = 0.24f,
     /** Horizontal radius of the ring. */

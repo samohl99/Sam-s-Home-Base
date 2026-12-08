@@ -55,6 +55,38 @@ class RingGeometryTest {
     }
 
     @Test
+    fun theTwoSideApps_areBothInFrontOfThePlanet() {
+        // 12 apps put two exactly at the sides, where float rounding makes one depth a hair below 0.
+        val twelve = RingGeometry.fit(1080f, 1400f, count = 12, config, iconMaxPx = 200f, labelPx = 50f)
+        val right = twelve.transform(3, position = 0f)
+        val left = twelve.transform(9, position = 0f)
+        assertEquals(0f, right.depth, 1e-6f)
+        assertEquals(0f, left.depth, 1e-6f)
+        assertFalse(RingGeometry.isBehindPlanet(right.depth))
+        assertFalse(RingGeometry.isBehindPlanet(left.depth))
+        assertTrue(RingGeometry.isBehindPlanet(twelve.depth(4, position = 0f)))
+        assertFalse(RingGeometry.isBehindPlanet(twelve.depth(2, position = 0f)))
+        // So a tap on the planet's art over a side app still opens it, like one on the far side's mirror.
+        assertEquals(3, twelve.hitTest(Offset(right.x, right.y), position = 0f, onPlanetArt = true))
+        assertEquals(9, twelve.hitTest(Offset(left.x, left.y), position = 0f, onPlanetArt = true))
+    }
+
+    @Test
+    fun planetArt_hidesBackAppsFromTaps_outsideTheSphereToo() {
+        val twelve = RingGeometry.fit(1080f, 1400f, count = 12, config, iconMaxPx = 200f, labelPx = 50f)
+        // An app at the back right, well outside the sphere (where a planet's own rings might be).
+        val back = twelve.transform(4, position = 0f)
+        val p = Offset(back.x, back.y)
+        assertTrue(back.depth < 0f)
+        assertTrue((p - twelve.center).getDistance() > twelve.planetHitRadiusPx)
+        assertEquals(4, twelve.hitTest(p, position = 0f)) // open sky there: it shows, so it opens
+        assertEquals(-1, twelve.hitTest(p, position = 0f, onPlanetArt = true)) // the art hides it
+        // Apps in front of the planet are drawn over its art, and open wherever they are.
+        val front = twelve.transform(0, position = 0f)
+        assertEquals(0, twelve.hitTest(Offset(front.x, front.y), position = 0f, onPlanetArt = true))
+    }
+
+    @Test
     fun ringAreaCoversRingButNotFarCorners() {
         assertTrue(geo.isOnRing(geo.center))
         val front = geo.transform(0, 0f)

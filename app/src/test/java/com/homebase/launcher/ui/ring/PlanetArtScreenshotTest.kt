@@ -15,7 +15,9 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Rect
 import androidx.compose.ui.graphics.asAndroidBitmap
+import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.test.captureToImage
+import androidx.compose.ui.test.click
 import androidx.compose.ui.test.junit4.createComposeRule
 import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.onRoot
@@ -53,8 +55,9 @@ import org.robolectric.annotation.GraphicsMode
  * app sits on the sphere's top edge, and on a QHD+ screen for sharpness.
  *
  * Every shot is also checked pixel by pixel against the ring's geometry: the apps on the near half
- * of the ring are drawn over the planet, and the sphere hides the apps on the far half where they
- * pass behind it (the screen shows the planet image's own pixels there).
+ * of the ring (the two at the very sides included) are drawn over the planet, and the planet hides
+ * the apps on the far half where they pass behind it (the screen shows the planet image's own
+ * pixels there). Taps don't reach an app through the planet image where it hides that app.
  */
 @RunWith(RobolectricTestRunner::class)
 @GraphicsMode(GraphicsMode.Mode.NATIVE)
@@ -68,6 +71,7 @@ class PlanetArtScreenshotTest {
     private val resources = context.resources
     private lateinit var pagerState: PagerState
     private lateinit var scope: CoroutineScope
+    private val actions = RecordingActions()
 
     /**
      * The shown page's planet-size slider (Planeta de la página N); the other page keeps its
@@ -88,7 +92,7 @@ class PlanetArtScreenshotTest {
                 model = model,
                 ui = ui,
                 pagerState = pagerState,
-                actions = RecordingActions(),
+                actions = actions,
                 modifier = Modifier
                     .fillMaxSize()
                     .background(Fixtures.Wallpaper)
@@ -181,6 +185,10 @@ class PlanetArtScreenshotTest {
                 val onScreen = shot.average(p, radius = 2)
                 if (t.depth > 0.6f) {
                     assertClose("$name: ${app.label} is drawn over the planet at ($u, $v)", base, onScreen, tolerance = 20)
+                } else if (!RingGeometry.isBehindPlanet(t.depth)) {
+                    // The rest of the near half, down to the two apps at the very sides, is drawn over
+                    // the planet too, a little see-through (at least 90% opaque).
+                    assertClose("$name: ${app.label} (depth ${t.depth}) is drawn over the planet at ($u, $v)", base, onScreen, tolerance = 30)
                 } else if (t.depth < -0.05f) {
                     val art = planet.averageAt(p, geo)
                     if (android.graphics.Color.alpha(art) < 255) continue // open sky: the app shows through
@@ -298,6 +306,56 @@ class PlanetArtScreenshotTest {
 
     @Test
     fun page2_spunSoABackAppSitsOnTheSpheresTopEdge() = spunShot(page = 1)
+
+    /**
+     * Page 2 at rest: its planet's own solid rings hide most of the app at the back right (B5), so
+     * a tap on the rings there doesn't open it, though it is outside the sphere; a tap where it
+     * shows between the rings does. The app at the right side (B4) is drawn over the rings, as its
+     * mirror image on the left (B10) is, so it opens where it is over them too.
+     */
+    @Test
+    fun page2_appsHiddenByThePlanetsRings_cantBeTappedThroughThem() {
+        val page = 1
+        showHome(page)
+        val geo = ringOnScreen(page, 1f)
+        val art = planetImage(page).asImageBitmap()
+        val apps = appsOn(page)
+        fun coverage(p: Offset, reach: Int) = (-reach..reach).flatMap { dx -> (-reach..reach).map { dy -> p + Offset(dx.toFloat(), dy.toFloat()) } }
+            .count { art.covers(it, geo.center, geo.planetSizePx) }
+        val all = (2 * 3 + 1) * (2 * 3 + 1)
+
+        /** Points on app [label]'s icon where it is the app hit (the art aside), nearest its centre first. */
+        fun pointsOn(label: String): List<Offset> {
+            val index = apps.indexOfFirst { it.label == label }
+            val icon = geo.iconBounds(geo.transform(index, 0f))
+            return (0..40).flatMap { i -> (0..40).map { j -> Offset(icon.left + icon.width * i / 40f, icon.top + icon.height * j / 40f) } }
+                .filter { geo.hitTest(it, 0f) == index }
+                .sortedBy { (it - icon.center).getDistance() }
+        }
+
+        assertTrue(RingGeometry.isBehindPlanet(geo.depth(apps.indexOfFirst { it.label == "B5" }, 0f)))
+        val b5 = pointsOn("B5")
+        val onRings = b5.filter { (it - geo.center).getDistance() > geo.planetHitRadiusPx + 4f && coverage(it, reach = 3) == all }
+        val showing = b5.filter { coverage(it, reach = 3) == 0 }
+        assertTrue("B5 is mostly hidden by the rings: ${onRings.size} of ${b5.size} points", onRings.size > b5.size / 2)
+        assertTrue("part of B5 shows between the rings", showing.isNotEmpty())
+
+        compose.onRoot().performTouchInput { click(onRings.first()) }
+        compose.waitForIdle()
+        assertEquals(emptyList<String>(), actions.launched)
+
+        compose.onRoot().performTouchInput { click(showing.first()) }
+        compose.waitForIdle()
+        assertEquals(listOf("B5"), actions.launched)
+
+        // B4, at the right side, is drawn over the rings, so it opens where it is over them too.
+        val b4 = apps.indexOfFirst { it.label == "B4" }
+        assertEquals(0f, geo.depth(b4, 0f), 1e-6f)
+        val b4OnRings = pointsOn("B4").first { coverage(it, reach = 3) == all }
+        compose.onRoot().performTouchInput { click(b4OnRings) }
+        compose.waitForIdle()
+        assertEquals(listOf("B5", "B4"), actions.launched)
+    }
 
     /**
      * A QHD+ screen (1440 x 3120, as the S26+ at its highest resolution) for sharpness: the planet

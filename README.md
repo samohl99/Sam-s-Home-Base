@@ -67,13 +67,17 @@ A new image usually needs its page's `RingConfig` in `HomePages.kt` retuned:
 - `planetSphereRadius`: the sphere's radius as a fraction of the image width, without the
   clouds, rings or moons that stick out past it. It was measured by fitting a circle to the
   sphere's edge: 658 px of 2000 on page 1 (0.329), 473 px on page 2 (0.2365). Taps on apps behind
-  the planet are blocked inside this circle.
+  the planet are blocked inside this circle (and wherever else the image is opaque).
 - `planetScale`: the image's width as a fraction of the screen width. Choose it so the sphere is
   about as tall as the ring, `planetScale * planetSphereRadius` close to
   `ringRadius * sin(viewElevationDeg)` (`HomePagesTest` allows 10% either way), so the apps at the
   back pass behind the sphere.
 - `viewElevationDeg`, if what sticks out past the sphere hides the back apps completely (page 1
   uses 45 instead of 42 for its clouds), and `centerYOffset` to move the ring and planet.
+
+Apps behind the planet are drawn under the whole image, so anything solid in it hides them, not
+just the sphere. Page 2's planet has solid rings almost as wide as the app ring: the app at the
+back right is mostly hidden behind them while it is there, and the one beside it partly.
 
 Then run `PlanetArtScreenshotTest` and look at `app/build/screenshots/planetart_*.png`.
 
@@ -92,7 +96,7 @@ Everything about a ring is in `RingConfig`, set per page in
 | Setting | What it does |
 | --- | --- |
 | `planetScale` | Planet size (width of the whole image as a fraction of screen width) |
-| `planetSphereRadius` | The sphere's radius inside the image, so taps behind the planet are blocked in the right place |
+| `planetSphereRadius` | The sphere's radius inside the image (taps behind the planet are blocked there, and on the rest of the image where it is opaque) |
 | `ringRadius` | Ring width |
 | `viewElevationDeg` | Tilt: 90 = flat circle seen from above, lower = more edge-on |
 | `rollDeg` | Rotates the ring in the screen plane (0 on both pages; page 2's comment says what `-14f` would do) |
@@ -107,8 +111,8 @@ hidden apps and the badge style. The Apps screen's order is in its 3-dot menu (O
 
 - **Ring pages (1 and 2):** apps stay put until you drag. A horizontal drag that starts on the ring
   (or the planet) spins it, coasts with inertia, and snaps so one app is exactly at the front.
-  Front apps are larger; back apps are smaller and pass behind the planet. Tap opens an app,
-  long-press opens the app menu. Each page remembers its rotation, also after a reboot.
+  Front apps are larger; back apps are smaller and pass behind the planet, where a tap on the
+  planet doesn't reach them. Tap opens an app, long-press opens the app menu. Each page remembers its rotation, also after a reboot.
 - **Page swipes:** a horizontal swipe that starts anywhere off the ring changes pages.
 - **Swipe up:** opens the Apps screen.
 - **Long-press an empty spot:** edit mode, with Fondos de pantalla y estilo, Temas, Widgets and

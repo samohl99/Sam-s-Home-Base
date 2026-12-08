@@ -95,14 +95,18 @@ class RingGeometry(
         return ex * ex + ey * ey <= 1f
     }
 
-    /** Index of the app under [p], front-most first, or -1. Apps hidden behind the planet can't be hit. */
-    fun hitTest(p: Offset, position: Float): Int {
-        val onPlanet = (p - center).getDistance() <= planetHitRadiusPx
+    /**
+     * Index of the app under [p], front-most first, or -1. Apps hidden behind the planet can't be
+     * hit: not through its sphere ([planetHitRadiusPx]), nor, when [onPlanetArt] says the planet
+     * image is opaque at [p], through anything else it draws there (its own rings, moons, clouds).
+     */
+    fun hitTest(p: Offset, position: Float, onPlanetArt: Boolean = false): Int {
+        val hidden = onPlanetArt || (p - center).getDistance() <= planetHitRadiusPx
         var best = -1
         var bestDepth = Float.NEGATIVE_INFINITY
         for (i in 0 until count) {
             val t = transform(i, position)
-            if (t.depth < 0f && onPlanet) continue
+            if (hidden && isBehindPlanet(t.depth)) continue
             val r = iconPx(t) / 2f * HIT_SLOP
             val labelReach = labelPx * (t.scale / config.frontScale) * labelAlpha(t.depth)
             val dx = p.x - t.x
@@ -139,6 +143,14 @@ class RingGeometry(
     }
 
     companion object {
+        /**
+         * Whether an app at [depth] is drawn behind the planet: on the far half of the ring. The
+         * two apps at the very sides (depth 0, give or take float rounding) are drawn in front,
+         * both of them alike.
+         */
+        fun isBehindPlanet(depth: Float): Boolean = depth < -SIDE_DEPTH
+
+        private const val SIDE_DEPTH = 1e-3f
         private const val LABEL_HIDDEN_DEPTH = 0.15f
         private const val LABEL_SHOWN_DEPTH = 0.6f
         private const val HIT_SLOP = 1.1f

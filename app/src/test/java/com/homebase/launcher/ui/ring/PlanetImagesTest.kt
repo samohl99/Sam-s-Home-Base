@@ -9,6 +9,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.ImageBitmap
 import androidx.compose.ui.graphics.asAndroidBitmap
+import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.test.captureToImage
 import androidx.compose.ui.test.junit4.createComposeRule
@@ -283,6 +284,44 @@ class PlanetImagesTest {
         assertEquals(listOf(300, 400), sizes)
         assertEquals(400, second!!.width)
         assertSame(second, cache.get(resources, planet))
+    }
+
+    /** Where the planet image hides the apps behind it from taps: where it is drawn opaque. */
+    @Test
+    fun covers_mapsTheScreenToTheImageAsDrawn() {
+        // A 100 px image with a solid 20 px square at (10, 10), drawn 200 px wide around (500, 500):
+        // the square is on screen from 420 to 460.
+        val bitmap = Bitmap.createBitmap(100, 100, Bitmap.Config.ARGB_8888)
+        for (y in 10 until 30) for (x in 10 until 30) bitmap.setPixel(x, y, android.graphics.Color.RED)
+        for (x in 50 until 60) bitmap.setPixel(x, 50, android.graphics.Color.argb(100, 255, 255, 255)) // see-through
+        val image = bitmap.asImageBitmap()
+        val center = androidx.compose.ui.geometry.Offset(500f, 500f)
+        fun covers(x: Float, y: Float) = image.covers(androidx.compose.ui.geometry.Offset(x, y), center, sizePx = 200f)
+
+        assertTrue(covers(440f, 440f))
+        assertTrue(covers(420.5f, 459.5f))
+        assertFalse(covers(419f, 440f))
+        assertFalse(covers(461f, 440f))
+        assertFalse(covers(500f, 500f)) // transparent
+        assertFalse(covers(510f, 501f)) // mostly see-through
+        assertFalse(covers(300f, 300f)) // off the image
+        assertFalse(covers(700f, 440f))
+    }
+
+    /** Page 2's planet hides what is behind its own rings, not only its sphere; the sky around it doesn't. */
+    @Test
+    fun covers_page2sOwnRings() {
+        val image = PlanetImageCache().get(resources, id("planet_2"))!!
+        val size = 1000f
+        val center = androidx.compose.ui.geometry.Offset(500f, 500f)
+        fun covers(x: Float, y: Float) = image.covers(androidx.compose.ui.geometry.Offset(x, y), center, size)
+        assertTrue("sphere", covers(500f, 500f))
+        // At 0.9 of the width, far right of the sphere (radius 0.2365): the rings' solid bands, and
+        // the open gap between two of them.
+        assertTrue("rings", covers(900f, 425f))
+        assertFalse("gap between the rings", covers(900f, 495f))
+        assertFalse("sky above the planet", covers(500f, 100f))
+        assertFalse("corner", covers(5f, 995f))
     }
 
     /** The average colour of the middle 41 x 41 pixels. */

@@ -108,6 +108,8 @@ fun OrbitRing(
     val currentClick by rememberUpdatedState(onAppClick)
     val currentLongClick by rememberUpdatedState(onAppLongClick)
     val currentFrontChanged by rememberUpdatedState(onFrontChanged)
+    // Taps don't reach the apps behind the planet where its image hides them.
+    val planetImage by rememberUpdatedState(rememberPlanetImage(config))
 
     val iconMaxDp = config.iconSize * config.frontScale
     val itemWidthDp = iconMaxDp * 1.45f
@@ -169,7 +171,8 @@ fun OrbitRing(
                     // A finger on a spinning ring stops it, like a hand on a wheel; that touch doesn't launch.
                     val wasSpinning = state.isAnimating
                     state.stop()
-                    val hit = if (wasSpinning) -1 else geo.hitTest(down.position, state.position)
+                    val onArt = planetImage?.covers(down.position, geo.center, geo.planetSizePx) == true
+                    val hit = if (wasSpinning) -1 else geo.hitTest(down.position, state.position, onArt)
                     // A long press on an app opens its menu, not edit mode; nor does stopping a spinning ring.
                     if (hit >= 0 || wasSpinning) claims.claimLongPress(down.id)
                     pressed = hit
@@ -284,7 +287,7 @@ fun OrbitRing(
                         val top = t.y - p.height / 2f
                         val x = floor(left).toInt()
                         val y = floor(top).toInt()
-                        p.placeWithLayer(x, y, zIndex = if (t.depth >= 0f) 1f + t.depth else -1f + t.depth) {
+                        p.placeWithLayer(x, y, zIndex = zIndexAt(t.depth)) {
                             translationX = left - x
                             translationY = top - y
                             scaleX = s
@@ -296,8 +299,7 @@ fun OrbitRing(
                         val turn = turnOf(id)
                         val t = if (turn != null) geo.transformAtAngle(turn * TWO_PI) else geo.transform(id, position)
                         val lifted = liftedKey != null && keys.getOrNull(id) == liftedKey
-                        // In front of the planet on the near half of the ring, behind it on the far half.
-                        val z = if (t.depth >= 0f) 1f + t.depth else -1f + t.depth
+                        val z = zIndexAt(t.depth)
                         val left = t.x - p.width / 2f
                         val top = t.y - iconMaxPx / 2f
                         val x = floor(left).toInt()
@@ -318,6 +320,9 @@ fun OrbitRing(
         }
     }
 }
+
+/** In front of the planet (zIndex 0) on the near half of the ring, behind it on the far half; nearer is higher. */
+private fun zIndexAt(depth: Float): Float = if (RingGeometry.isBehindPlanet(depth)) -1f + depth else 1f + depth
 
 /** Geometry from the last layout pass, shared with gesture handling and drawing (not snapshot state). */
 private class GeometryHolder {
