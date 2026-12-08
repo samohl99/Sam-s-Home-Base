@@ -15,10 +15,13 @@ import androidx.compose.ui.platform.LocalResources
 import androidx.compose.ui.res.painterResource
 
 /**
- * The planet in the middle of a ring: res/drawable-nodpi/<config.planetDrawable>.png if it is in
- * the project, otherwise a simple shaded sphere of the same size. Dropping the PNG in needs no code change.
+ * The planet in the middle of a ring: res/drawable-nodpi/<config.planetDrawable>.png
+ * (planet_1.png and planet_2.png are in the project), or a simple shaded sphere of the same size
+ * if that image is missing. Replacing a PNG needs no code change.
  */
-@SuppressLint("DiscouragedApi") // looked up by name so the app builds before the PNGs are added
+// Looked up by name so a page whose image is missing (or renamed) still builds and shows the
+// placeholder sphere; res/raw/keep.xml keeps planet_* through resource shrinking.
+@SuppressLint("DiscouragedApi")
 @Composable
 fun Planet(config: RingConfig, modifier: Modifier = Modifier) {
     val context = LocalContext.current

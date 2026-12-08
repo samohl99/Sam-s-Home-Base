@@ -231,15 +231,19 @@ fun OneUiScreen(
     }
 }
 
-/** The toolbar row: back chevron and the small title. */
+/**
+ * The toolbar row: back chevron and the small title. A title may wrap to [maxLines] lines (for
+ * screens without an expanded title, where a long title would otherwise be cut); the toolbar then
+ * grows taller if it has to.
+ */
 @Composable
-fun OneUiToolbar(title: String, onBack: () -> Unit, titleAlpha: () -> Float, modifier: Modifier = Modifier) {
+fun OneUiToolbar(title: String, onBack: () -> Unit, titleAlpha: () -> Float, modifier: Modifier = Modifier, maxLines: Int = 1) {
     val colors = LocalOneUiColors.current
     Row(
         verticalAlignment = Alignment.CenterVertically,
         modifier = modifier
             .fillMaxWidth()
-            .height(OneUiDimens.ToolbarHeight)
+            .then(if (maxLines > 1) Modifier.heightIn(min = OneUiDimens.ToolbarHeight) else Modifier.height(OneUiDimens.ToolbarHeight))
             .background(colors.background)
             .padding(start = 6.dp, end = 16.dp),
     ) {
@@ -247,9 +251,9 @@ fun OneUiToolbar(title: String, onBack: () -> Unit, titleAlpha: () -> Float, mod
         Spacer(Modifier.width(4.dp))
         Text(
             text = title,
-            style = OneUiType.toolbarTitle,
+            style = if (maxLines > 1) OneUiType.toolbarTitle.copy(lineHeight = OneUiType.toolbarTitle.fontSize * 1.2f) else OneUiType.toolbarTitle,
             color = colors.text,
-            maxLines = 1,
+            maxLines = maxLines,
             overflow = TextOverflow.Ellipsis,
             modifier = Modifier.weight(1f).graphicsLayer { alpha = titleAlpha() },
         )

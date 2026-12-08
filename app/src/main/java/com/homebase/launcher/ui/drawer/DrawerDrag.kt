@@ -274,29 +274,41 @@ internal fun Modifier.drawerReorderGesture(controller: DrawerDragController): Mo
         if (interrupted != null) return@awaitEachGesture
         controller.onLongPress(index)
 
-        // 2. Moving past the touch slop picks the item up; lifting drops it.
+        // 2. Moving past the touch slop picks the item up; lifting drops it. A cancelled touch (a
+        // call or the lock screen coming up, the screen turning off, a parent taking the touch)
+        // arrives as a release that is already consumed: then the item goes back, like Launcher3.
         var dragging = false
-        while (true) {
-            val event = awaitPointerEvent(PointerEventPass.Initial)
-            val change = event.changes.firstOrNull { it.id == down.id } ?: break
-            if (!change.pressed) {
-                if (dragging) {
-                    change.consume()
-                    controller.drop()
+        var ended = false
+        try {
+            while (true) {
+                val event = awaitPointerEvent(PointerEventPass.Initial)
+                val change = event.changes.firstOrNull { it.id == down.id } ?: break
+                if (!change.pressed) {
+                    if (dragging) {
+                        val cancelled = change.isConsumed
+                        change.consume()
+                        ended = true
+                        if (cancelled) controller.cancel() else controller.drop()
+                    }
+                    return@awaitEachGesture
                 }
-                return@awaitEachGesture
+                if (!dragging && (change.position - down.position).getDistance() > slop) {
+                    if (!controller.start(index, down.position, change.position)) return@awaitEachGesture
+                    dragging = true
+                }
+                if (dragging) {
+                    controller.move(change.position)
+                    event.changes.forEach { it.consume() }
+                    // The home screen took the app over ("Add to Home"): the rest of the touch is its.
+                    if (!controller.isDragging) {
+                        ended = true
+                        return@awaitEachGesture
+                    }
+                }
             }
-            if (!dragging && (change.position - down.position).getDistance() > slop) {
-                if (!controller.start(index, down.position, change.position)) return@awaitEachGesture
-                dragging = true
-            }
-            if (dragging) {
-                controller.move(change.position)
-                event.changes.forEach { it.consume() }
-                // The home screen took the app over ("Add to Home"): the rest of the touch is its.
-                if (!controller.isDragging) return@awaitEachGesture
-            }
+        } finally {
+            // The pointer went away, or the gesture was cancelled (the pages left the screen): nothing moves.
+            if (dragging && !ended) controller.cancel()
         }
-        if (dragging) controller.cancel()
     }
 }

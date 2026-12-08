@@ -16,14 +16,20 @@ android {
         applicationId = "com.homebase.launcher"
         minSdk = 31
         targetSdk = 36
-        versionCode = 1
-        versionName = "0.1-stage1"
+        // Stage 1 ring, stage 2 One UI parts, stage 3 widgets and settings, then drag and drop.
+        versionCode = 4
+        versionName = "0.4"
     }
 
     buildTypes {
         release {
-            isMinifyEnabled = false
+            // The phone's daily build: optimised and shrunk with R8 (not debuggable, so ART can
+            // precompile it), and signed with the debug key so Android Studio can install it over
+            // the debug build without losing the home screen layout.
+            isMinifyEnabled = true
+            isShrinkResources = true
             proguardFiles(getDefaultProguardFile("proguard-android-optimize.txt"), "proguard-rules.pro")
+            signingConfig = signingConfigs.getByName("debug")
         }
     }
 
@@ -50,7 +56,6 @@ dependencies {
     implementation(platform(libs.androidx.compose.bom))
     implementation(libs.androidx.compose.ui)
     implementation(libs.androidx.compose.ui.graphics)
-    implementation(libs.androidx.compose.ui.tooling.preview)
     implementation(libs.androidx.compose.foundation)
     implementation(libs.androidx.compose.material3)
     debugImplementation(libs.androidx.compose.ui.tooling)

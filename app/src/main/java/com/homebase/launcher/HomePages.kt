@@ -31,8 +31,12 @@ object HomePages {
             hasWidgetSlot = false,
             config = RingConfig(
                 planetDrawable = "planet_2",
-                planetScale = 1.0f, // keeps the planet's own rings on screen
-                viewElevationDeg = 46f, // a rounder ring leaves room for 12 apps at the sides
+                // Like page 1, the sphere is about as tall as the ring, so the back apps pass behind
+                // it; the planet's own rings (about 83% of the PNG wide) still fit across the screen.
+                planetScale = 1.12f,
+                // Flatter than page 1's ring to bring the back apps down behind the smaller sphere,
+                // yet round enough that the 12 apps at the sides only just touch.
+                viewElevationDeg = 35f,
                 planetSphereRadius = 0.20f, // the purple planet's sphere is about 40% of its PNG
                 showOrbit = false, // the planet has its own rings
                 // rollDeg = -14f would line the apps up with that planet's own tilted rings.

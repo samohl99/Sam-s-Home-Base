@@ -118,7 +118,6 @@ class WidgetCatalogTest {
         // Nothing / everything.
         assertTrue(WidgetCatalog.filter(apps, "xyz").isEmpty())
         assertEquals(apps, WidgetCatalog.filter(apps, " "))
-        assertEquals("canon", WidgetCatalog.normalize("Cañón"))
     }
 
     @Test

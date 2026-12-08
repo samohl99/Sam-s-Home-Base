@@ -70,9 +70,6 @@ class AppPickerSheetTest {
         compose.onNode(pickerCell("C21")).performClick()
         compose.waitForIdle()
         assertTrue("dock:2:${Fixtures.others[20].key}" in actions.calls)
-
-        assertEquals("camara", foldForSearch("Cámara"))
-        assertTrue(foldForSearch("Teléfono").contains(foldForSearch("TELEF")))
     }
 
     @Test

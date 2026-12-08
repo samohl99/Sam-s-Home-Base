@@ -5,6 +5,7 @@ import androidx.compose.foundation.isSystemInDarkTheme
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.Immutable
 import androidx.compose.ui.graphics.Color
+import com.homebase.launcher.settings.OneUiColors
 
 /** One UI 8's neutral colours for the widget picker and the widget menu (light and dark mode). */
 @Immutable
@@ -32,7 +33,8 @@ data class WidgetPalette(
             previewStage = Color(0xFFE4E6EA),
             text = Color(0xFF111111),
             textSecondary = Color(0xFF7A7A7A),
-            accent = Color(0xFF0072DE),
+            // One accent per mode across the app: light mode's blue, as in Ajustes and the Apps screen.
+            accent = OneUiColors.Light.accent,
             onAccent = Color.White,
             disabled = Color(0xFFBDBDBD),
             handle = Color(0xFFC4C4C4),
@@ -47,7 +49,7 @@ data class WidgetPalette(
             previewStage = Color(0xFF34373C),
             text = Color(0xFFF7F7F7),
             textSecondary = Color(0xFF9A9A9A),
-            accent = Color(0xFF3E91FF),
+            accent = OneUiColors.Dark.accent,
             onAccent = Color.White,
             disabled = Color(0xFF4A4A4A),
             handle = Color(0xFF5A5A5A),

@@ -49,7 +49,7 @@ import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.homebase.launcher.R
 import com.homebase.launcher.data.AppEntry
-import java.text.Normalizer
+import com.homebase.launcher.ui.drawer.AppSearch
 import kotlinx.coroutines.flow.StateFlow
 
 private const val Columns = 4
@@ -85,10 +85,14 @@ private fun HiddenAppsContent(
     val colors = LocalOneUiColors.current
     var selection by rememberSaveable(saver = StringSetSaver) { mutableStateOf(hidden) }
     var query by rememberSaveable { mutableStateOf("") }
-    val searchable = remember(all) { all?.map { it to fold(it.label) } }
-    val shown = remember(searchable, query) {
-        val q = fold(query.trim())
-        searchable?.filter { (_, label) -> q.isEmpty() || label.contains(q) }?.map { it.first }
+    // Searched like the Apps screen: names starting with the query first, accents and case ignored.
+    val index = remember(all) { all?.let { AppSearch.index(it, hidden = emptySet()) } }
+    val shown = remember(all, index, query) {
+        when {
+            index == null -> null
+            AppSearch.fold(query).isEmpty() -> all
+            else -> AppSearch.search(index, query)
+        }
     }
     // Hidden apps that are still installed, in the apps' alphabetical order.
     val hiddenApps = remember(all, selection) { all?.filter { it.key in selection }.orEmpty() }
@@ -275,9 +279,3 @@ private fun AppCell(app: AppEntry, checked: Boolean, onCheckedChange: (Boolean) 
         )
     }
 }
-
-/** Lower case without accents, so "camara" finds "Cámara". */
-private fun fold(text: String): String =
-    Normalizer.normalize(text, Normalizer.Form.NFD).replace(Diacritics, "").lowercase()
-
-private val Diacritics = Regex("\\p{Mn}+")

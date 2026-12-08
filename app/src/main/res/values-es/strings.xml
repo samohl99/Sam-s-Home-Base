@@ -8,7 +8,7 @@
     <string name="edit_themes">Temas</string>
     <string name="edit_widgets">Widgets</string>
     <string name="edit_settings">Ajustes</string>
-    <string name="themes_unavailable">Galaxy Themes no está instalado</string>
+    <string name="themes_unavailable">No se ha podido abrir Galaxy Themes</string>
 
     <string name="settings_title">Ajustes de la pantalla Inicio</string>
 

@@ -1,7 +1,6 @@
 package com.homebase.launcher.ui.folder
 
 import androidx.compose.animation.AnimatedVisibility
-import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.tween
 import androidx.compose.animation.expandVertically
 import androidx.compose.animation.fadeIn
@@ -139,19 +138,6 @@ fun FolderPopupLayer(model: HomeModel, ui: HomeUiState, actions: HomeActions) {
     }
 }
 
-/**
- * An open folder, One UI 8 style: a centred frosted panel over a dimmed home screen with the
- * folder's name (tap to rename), a colour button, its apps in a four-column grid (paged when
- * there are more than 16) and a "+" tile to add apps. Prefer [FolderPopupLayer], which also
- * animates the folder closed.
- */
-@Composable
-fun FolderPopup(request: FolderRequest, model: HomeModel, ui: HomeUiState, actions: HomeActions) {
-    val progress = remember(request) { Animatable(0f) }
-    LaunchedEffect(request) { progress.animateTo(1f, tween(320, easing = OneUiEaseOut)) }
-    FolderPopupContent(request, model, ui, actions) { progress.value }
-}
-
 /** The name last saved (or received from the model), so Done and losing focus don't save twice. */
 private class SavedName(var name: String)
 
@@ -160,6 +146,12 @@ private class LastSeen {
     var panel: Rect? = null
 }
 
+/**
+ * An open folder, One UI 8 style: a centred frosted panel over a dimmed home screen with the
+ * folder's name (tap to rename), a colour button, its apps in a four-column grid (paged when
+ * there are more than 16) and a "+" tile to add apps. [progress] is how far it has grown out of
+ * the folder icon ([FolderPopupLayer] animates it).
+ */
 @Composable
 private fun FolderPopupContent(
     request: FolderRequest,

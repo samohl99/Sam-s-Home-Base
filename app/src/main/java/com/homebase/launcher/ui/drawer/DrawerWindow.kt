@@ -1,9 +1,7 @@
 package com.homebase.launcher.ui.drawer
 
-import android.app.Activity
 import android.content.ActivityNotFoundException
 import android.content.Context
-import android.content.ContextWrapper
 import android.content.Intent
 import android.net.Uri
 import android.speech.RecognizerIntent
@@ -21,6 +19,7 @@ import androidx.compose.runtime.snapshotFlow
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalView
 import androidx.core.net.toUri
+import com.homebase.launcher.widgets.findActivity
 import java.util.function.Consumer
 import kotlin.math.ceil
 import kotlinx.coroutines.flow.distinctUntilChanged
@@ -108,12 +107,6 @@ internal fun KeyboardDoesNotPan(active: Boolean) {
         )
         onDispose { window.setSoftInputMode(previous) }
     }
-}
-
-internal tailrec fun Context.findActivity(): Activity? = when (this) {
-    is Activity -> this
-    is ContextWrapper -> baseContext.findActivity()
-    else -> null
 }
 
 /** Intents the Apps screen starts. */
