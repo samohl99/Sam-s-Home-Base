@@ -13,6 +13,7 @@ import com.homebase.launcher.data.Folder
 import com.homebase.launcher.data.GridItem
 import com.homebase.launcher.data.HomeLayout
 import com.homebase.launcher.data.HomeSettings
+import com.homebase.launcher.data.PinnedShortcut
 import com.homebase.launcher.ui.dnd.DropSpot
 import com.homebase.launcher.ui.dnd.MoveResult
 
@@ -48,6 +49,15 @@ sealed interface GridContent {
     data class App(val app: AppEntry) : GridContent
     data class FolderContent(val folder: FolderUi) : GridContent
     data class Widget(val appWidgetId: Int) : GridContent
+
+    /**
+     * A shortcut another app pinned ("Add to Home screen"). [app] is the app it belongs to, when
+     * installed: its icon badges the shortcut, and while it's paused the shortcut is grey too.
+     */
+    data class Shortcut(val shortcut: PinnedShortcut, val app: AppEntry?) : GridContent {
+        /** Drawn grey: the app turned it off, or the app is paused. */
+        val greyed: Boolean get() = !shortcut.enabled || app?.paused == true
+    }
 }
 
 @Immutable
@@ -72,7 +82,10 @@ data class HomeModel(
     val drawer: List<DrawerItem> = emptyList(),
     /** Every folder by id, with installed apps resolved. */
     val folders: Map<String, FolderUi> = emptyMap(),
-    /** The grid pages' items with their content resolved (hidden and missing apps left out). */
+    /**
+     * The grid pages' items with their content resolved (hidden and missing apps, and shortcuts
+     * that aren't pinned, left out).
+     */
     val grid: List<GridItemUi> = emptyList(),
     val layout: HomeLayout = HomeLayout(),
     val settings: HomeSettings = HomeSettings(),
@@ -110,6 +123,10 @@ interface HomeActions {
     /** The app's shortcuts, manifest and dynamic, sorted by rank. Empty unless Home Base is the default home. */
     fun shortcutsFor(app: AppEntry): List<ShortcutInfo> = emptyList()
     fun startShortcut(shortcut: ShortcutInfo, bounds: Rect) {}
+
+    // ---- Shortcuts other apps pinned to the grid pages ----
+    /** Opens a pinned shortcut, zooming out of its icon at [bounds]. */
+    fun startPinnedShortcut(shortcut: PinnedShortcut, bounds: Rect) {}
 
     // ---- Rings (pages 1 and 2) ----
     fun ringFrontChanged(pageId: Int, key: String) {}

@@ -47,6 +47,7 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.homebase.launcher.R
 import com.homebase.launcher.data.AppEntry
+import com.homebase.launcher.ui.components.ShortcutIconImage
 import com.homebase.launcher.ui.folder.FolderPreview
 import com.homebase.launcher.ui.popup.popupColors
 import kotlin.math.roundToInt
@@ -246,6 +247,12 @@ private fun DragShadow(controller: DragController, session: DragSession) {
                     Box(Modifier.fillMaxSize().background(Color.White.copy(alpha = 0.35f), shape))
                 }
             }
+            is DragItem.Shortcut -> ShortcutIconImage(
+                item.content.shortcut.icon,
+                item.content.app?.icon,
+                item.content.greyed,
+                Modifier.fillMaxSize(),
+            )
         }
     }
 }

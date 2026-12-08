@@ -18,4 +18,17 @@
         <!-- Same colour Compose draws, so there is no flash before the first frame. -->
         <item name="android:windowBackground">@color/settings_background</item>
     </style>
+
+    <!-- "Add to Home screen" card for other apps' pin requests: a see-through window over the app
+         that asked (the card and its dim are drawn by Compose), light or dark with the system. -->
+    <style name="Theme.HomeBase.PinRequest" parent="@android:style/Theme.DeviceDefault.DayNight">
+        <item name="android:windowIsTranslucent">true</item>
+        <item name="android:windowBackground">@android:color/transparent</item>
+        <item name="android:colorBackgroundCacheHint">@null</item>
+        <item name="android:windowActionBar">false</item>
+        <item name="android:windowNoTitle">true</item>
+        <item name="android:windowContentOverlay">@null</item>
+        <item name="android:backgroundDimEnabled">false</item>
+        <item name="android:windowAnimationStyle">@android:style/Animation.Translucent</item>
+    </style>
 </resources>

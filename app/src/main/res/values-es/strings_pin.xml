@@ -1,0 +1,10 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="pin_title">Añadir a pantalla Inicio</string>
+    <string name="pin_add">Añadir</string>
+    <string name="pin_cancel">Cancelar</string>
+    <string name="pin_widget_size">%1$d × %2$d</string>
+
+    <string name="pin_shortcut_unavailable">El acceso directo no está disponible</string>
+    <string name="pin_shortcut_unavailable_state">No disponible</string>
+</resources>

@@ -7,6 +7,7 @@ import android.view.View
 import androidx.compose.ui.geometry.Rect
 import com.homebase.launcher.data.AppEntry
 import com.homebase.launcher.data.DrawerSort
+import com.homebase.launcher.data.PinnedShortcut
 import com.homebase.launcher.ui.HomeActions
 import com.homebase.launcher.ui.ItemSource
 import com.homebase.launcher.ui.WidgetTarget
@@ -77,6 +78,25 @@ class AppHomeActions(
         if (!shortcutRepo.start(shortcut, source.takeUnless { bounds.isEmpty }, options)) {
             val label = shortcut.shortLabel ?: shortcut.longLabel ?: ""
             android.widget.Toast.makeText(context, context.getString(R.string.cant_open_app, label), android.widget.Toast.LENGTH_SHORT).show()
+        }
+    }
+
+    // ---- Shortcuts other apps pinned to the grid pages ----
+    override fun startPinnedShortcut(shortcut: PinnedShortcut, bounds: Rect) {
+        val options = if (bounds.isEmpty) {
+            null
+        } else {
+            android.app.ActivityOptions.makeScaleUpAnimation(
+                view,
+                bounds.left.toInt(),
+                bounds.top.toInt(),
+                bounds.width.toInt(),
+                bounds.height.toInt(),
+            ).toBundle()
+        }
+        val source = android.graphics.Rect(bounds.left.toInt(), bounds.top.toInt(), bounds.right.toInt(), bounds.bottom.toInt())
+        if (!shortcutRepo.startPinned(shortcut, source.takeUnless { bounds.isEmpty }, options)) {
+            android.widget.Toast.makeText(context, context.getString(R.string.cant_open_app, shortcut.label), android.widget.Toast.LENGTH_SHORT).show()
         }
     }
 

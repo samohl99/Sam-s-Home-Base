@@ -76,6 +76,7 @@ import com.homebase.launcher.data.AppEntry
 import com.homebase.launcher.data.ShortcutOrder
 import com.homebase.launcher.ui.AppPopupRequest
 import com.homebase.launcher.ui.FolderRequest
+import com.homebase.launcher.ui.GridContent
 import com.homebase.launcher.ui.HomeActions
 import com.homebase.launcher.ui.HomeModel
 import com.homebase.launcher.ui.HomeUiState
@@ -83,6 +84,7 @@ import com.homebase.launcher.ui.ItemSource
 import com.homebase.launcher.ui.PickPurpose
 import com.homebase.launcher.ui.SheetRequest
 import com.homebase.launcher.ui.WidgetTarget
+import com.homebase.launcher.ui.components.ShortcutIconImage
 import com.homebase.launcher.ui.picker.SelectAppsSheet
 import kotlin.math.roundToInt
 import kotlinx.coroutines.Dispatchers
@@ -123,12 +125,79 @@ internal data class PopupExtras(val shortcuts: List<PopupShortcut>, val hasWidge
 
 /**
  * The long-press menu layer: shows [HomeUiState.popup], growing out of the icon and shrinking
- * back into it when closed (tap outside, back, home, or any of its buttons).
+ * back into it when closed (tap outside, back, home, or any of its buttons). A request from a
+ * grid page item that is a pinned shortcut ([pinnedShortcutAt]) opens the shortcut's menu.
  */
 @Composable
 fun AppPopupLayer(model: HomeModel, ui: HomeUiState, actions: HomeActions) {
     AnimatedOverlay(ui.popup) { request, progress ->
-        AppPopupContent(request, model, ui, actions, progress)
+        // Decided once per menu, so it doesn't turn into the app's menu while a removed shortcut leaves.
+        val shortcut = remember(request) { pinnedShortcutAt(request, model) }
+        if (shortcut != null) {
+            PinnedShortcutPopupContent(request, shortcut, model, ui, actions, progress)
+        } else {
+            AppPopupContent(request, model, ui, actions, progress)
+        }
+    }
+}
+
+/**
+ * The pinned shortcut a menu [request] was opened for: the grid item it came from holds one (its
+ * [AppPopupRequest.app] is then the shortcut's app). Null for an app's menu.
+ */
+internal fun pinnedShortcutAt(request: AppPopupRequest, model: HomeModel): GridContent.Shortcut? {
+    val source = request.source as? ItemSource.Grid ?: return null
+    return model.grid.firstOrNull { it.item.id == source.itemId }?.content as? GridContent.Shortcut
+}
+
+/** A pinned shortcut's menu buttons: Remove (unless the layout is locked), then its app's info. */
+internal fun pinnedShortcutOptions(model: HomeModel): List<PopupOption> = buildList {
+    if (!model.settings.lockLayout) add(PopupOption.REMOVE)
+    add(PopupOption.APP_INFO)
+}
+
+/**
+ * The long-press menu of a shortcut another app pinned to a grid page: the same card as an app's,
+ * with Remove (it leaves the page and is unpinned) and its app's App info.
+ */
+@Composable
+private fun PinnedShortcutPopupContent(
+    request: AppPopupRequest,
+    content: GridContent.Shortcut,
+    model: HomeModel,
+    ui: HomeUiState,
+    actions: HomeActions,
+    progress: () -> Float,
+) {
+    val colors = popupColors()
+    val shortcut = content.shortcut
+    val itemId = (request.source as ItemSource.Grid).itemId
+
+    fun choose(option: PopupOption) {
+        ui.popup = null
+        when (option) {
+            PopupOption.REMOVE -> actions.gridRemove(itemId)
+            PopupOption.APP_INFO -> actions.openAppInfo(request.app)
+            else -> Unit
+        }
+    }
+
+    PopupFrame(
+        anchor = request.anchor,
+        icon = { ShortcutIconImage(shortcut.icon, content.app?.icon, content.greyed, Modifier.fillMaxSize()) },
+        colors = colors,
+        progress = progress,
+        onDismiss = { ui.popup = null },
+    ) {
+        MenuCard(
+            appLabel = shortcut.label,
+            appIcon = shortcut.icon ?: request.app.icon,
+            shortcuts = emptyList(),
+            options = pinnedShortcutOptions(model),
+            colors = colors,
+            onShortcut = { _, _ -> },
+            onOption = ::choose,
+        )
     }
 }
 
@@ -205,7 +274,7 @@ private fun AppPopupContent(
 
     PopupFrame(
         anchor = request.anchor,
-        icon = app.icon,
+        icon = { Image(app.icon, contentDescription = null) },
         colors = colors,
         progress = { minOf(progress(), reveal.value) },
         onDismiss = { ui.popup = null },
@@ -266,13 +335,14 @@ private fun loadExtras(actions: HomeActions, app: AppEntry, iconPx: Int): PopupE
 }
 
 /**
- * The dim, the pressed icon kept above it, and the card placed next to the icon. [anchor] is in
- * window coordinates; the frame converts it to its own. The card grows out of the icon.
+ * The dim, the pressed icon ([icon], drawn at [anchor]'s size) kept above it, and the card placed
+ * next to the icon. [anchor] is in window coordinates; the frame converts it to its own. The card
+ * grows out of the icon.
  */
 @Composable
 private fun PopupFrame(
     anchor: Rect,
-    icon: ImageBitmap,
+    icon: @Composable () -> Unit,
     colors: PopupColors,
     progress: () -> Float,
     onDismiss: () -> Unit,
@@ -295,7 +365,7 @@ private fun PopupFrame(
                         onClick { onDismiss(); true }
                     },
             )
-            Image(icon, contentDescription = null)
+            Box(propagateMinConstraints = true) { icon() }
             Box(
                 // Touches on the card never reach the dim behind it.
                 Modifier.pointerInput(Unit) { awaitEachGesture { awaitFirstDown(requireUnconsumed = false) } },

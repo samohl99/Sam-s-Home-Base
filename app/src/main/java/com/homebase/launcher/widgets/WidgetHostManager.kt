@@ -240,17 +240,73 @@ class WidgetHostManager @VisibleForTesting(otherwise = VisibleForTesting.PRIVATE
             return
         }
         // Ask the user (the system's "Allow Home Base to create widgets?" dialog).
-        val intent = Intent(AppWidgetManager.ACTION_APPWIDGET_BIND)
-            .putExtra(AppWidgetManager.EXTRA_APPWIDGET_ID, id)
-            .putExtra(AppWidgetManager.EXTRA_APPWIDGET_PROVIDER, info.provider)
-            .putExtra(AppWidgetManager.EXTRA_APPWIDGET_PROVIDER_PROFILE, user)
-            .putExtra(AppWidgetManager.EXTRA_APPWIDGET_OPTIONS, options)
+        val intent = bindIntent(id, info, user, options)
         try {
             ActivityCompat.startActivityForResult(activity, intent, REQUEST_BIND, null)
         } catch (e: Exception) {
             Log.w(TAG, "Can't ask to bind ${info.provider}", e)
             fail(add)
         }
+    }
+
+    /** The system's "Allow Home Base to create widgets?" dialog for binding [appWidgetId] to [info]'s widget. */
+    private fun bindIntent(appWidgetId: Int, info: AppWidgetProviderInfo, user: UserHandle, options: Bundle): Intent =
+        Intent(AppWidgetManager.ACTION_APPWIDGET_BIND)
+            .putExtra(AppWidgetManager.EXTRA_APPWIDGET_ID, appWidgetId)
+            .putExtra(AppWidgetManager.EXTRA_APPWIDGET_PROVIDER, info.provider)
+            .putExtra(AppWidgetManager.EXTRA_APPWIDGET_PROVIDER_PROFILE, user)
+            .putExtra(AppWidgetManager.EXTRA_APPWIDGET_OPTIONS, options)
+
+    // ---- Widgets other apps ask to pin (an app's own "Add widget" button; see PinRequestActivity) ----
+
+    /** The cells a pinned widget gets on the grid pages: its provider's target cells or min size, like the picker. */
+    fun pinSpans(info: AppWidgetProviderInfo): WidgetSpans =
+        WidgetSizes.spans(WidgetSizeSpec.from(info, appContext.resources.displayMetrics.density), cells ?: WidgetGrid.DefaultCells)
+
+    /** A widget id for an app's pin request; [bound] is false until the user allows Home Base to bind it. */
+    data class PinnedWidgetId(val appWidgetId: Int, val bound: Boolean)
+
+    /**
+     * For an app's request to pin [info]'s widget (running in [user]'s profile) at [spanX] x [spanY]
+     * cells: a new widget id, bound when Home Base may bind widgets already (else [pinBindIntent]
+     * asks the user). Null when no id could be had. The widget's setup screen isn't started: for
+     * pinned widgets the app that asked does that. The id is never freed as unused while the
+     * process lives; the caller saves it in the layout or deletes it ([deleteWidgetId]).
+     */
+    fun allocateForPin(info: AppWidgetProviderInfo, user: UserHandle, spanX: Int, spanY: Int): PinnedWidgetId? {
+        val id = try {
+            host.allocateAppWidgetId()
+        } catch (e: Exception) {
+            Log.w(TAG, "Can't allocate a widget id", e)
+            return null
+        }
+        sessionIds += id
+        val bound = try {
+            appWidgetManager.bindAppWidgetIdIfAllowed(id, user, info.provider, sizeOptions(WidgetTarget.PAGE, spanX, spanY))
+        } catch (e: Exception) {
+            Log.w(TAG, "Can't bind ${info.provider}", e)
+            false
+        }
+        return PinnedWidgetId(id, bound)
+    }
+
+    /**
+     * Keeps [appWidgetId] (from [allocateForPin], still waiting on the bind dialog) from being
+     * freed as unused, in a process started again while the dialog showed.
+     */
+    fun keepForPin(appWidgetId: Int) {
+        sessionIds += appWidgetId
+    }
+
+    /** The system's "Allow Home Base to create widgets?" dialog for a pinned widget's [appWidgetId] (start it for a result). */
+    fun pinBindIntent(appWidgetId: Int, info: AppWidgetProviderInfo, user: UserHandle, spanX: Int, spanY: Int): Intent =
+        bindIntent(appWidgetId, info, user, sizeOptions(WidgetTarget.PAGE, spanX, spanY))
+
+    /** Whether [appWidgetId] is bound to a widget (after the bind dialog said yes). */
+    fun isBound(appWidgetId: Int): Boolean = try {
+        appWidgetManager.getAppWidgetInfo(appWidgetId) != null
+    } catch (e: Exception) {
+        false
     }
 
     /** Opens a placed widget's own settings screen (reconfigurable widgets). */

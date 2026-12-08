@@ -1,6 +1,7 @@
 package com.homebase.launcher.widgets
 
 import android.content.Context
+import android.widget.Toast
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.layout.Arrangement
@@ -64,6 +65,7 @@ import com.homebase.launcher.ui.WidgetTarget
 import com.homebase.launcher.ui.components.AppIcon
 import com.homebase.launcher.ui.components.HomeDimens
 import com.homebase.launcher.ui.components.HomeLabelStyle
+import com.homebase.launcher.ui.components.PinnedShortcutItem
 import com.homebase.launcher.ui.dnd.DragController
 import com.homebase.launcher.ui.dnd.DragItem
 import com.homebase.launcher.ui.dnd.DragSession
@@ -83,13 +85,15 @@ import kotlin.math.roundToInt
  * folders of [HomeModel.grid] that are on it, at their cells.
  *
  * Apps: tap opens, long press opens the app menu. Folders: tap opens, long press opens edit mode
- * (there's no folder menu on the home screen yet). Widgets: long press opens the widget menu. An
- * empty page says how to add widgets: tapping the hint opens the picker, long-pressing it (like
- * any empty space) opens edit mode.
+ * (there's no folder menu on the home screen yet). Shortcuts other apps pinned ("Add to Home
+ * screen"): tap opens, long press opens their menu (Remove, App info). Widgets: long press opens
+ * the widget menu. An empty page says how to add widgets: tapping the hint opens the picker,
+ * long-pressing it (like any empty space) opens edit mode.
  *
- * Drag and drop: after a long press, moving the finger picks an app, folder or widget up. Dropped
- * items need free cells (a translucent outline shows where they'd go); an app dropped onto an app
- * makes a folder of the two, onto a folder joins it. Cells of hidden apps' items stay taken.
+ * Drag and drop: after a long press, moving the finger picks an app, folder, shortcut or widget
+ * up. Dropped items need free cells (a translucent outline shows where they'd go); an app dropped
+ * onto an app makes a folder of the two, onto a folder joins it. Cells of hidden apps' items stay
+ * taken.
  *
  * The first grid page also places widgets that finished adding (for all grid pages; [onWidgetPlaced]
  * gets the grid page each went on) and cleans up removed widgets on every page.
@@ -251,6 +255,34 @@ private fun GridCell(gi: GridItemUi, model: HomeModel, ui: HomeUiState, actions:
             badgeStyle = model.settings.badgeStyle,
             modifier = Modifier.fillMaxSize().wrapContentSize(Alignment.Center),
         )
+        is GridContent.Shortcut -> {
+            val unavailable = stringResource(R.string.pin_shortcut_unavailable)
+            PinnedShortcutItem(
+                content = content,
+                onClick = { bounds ->
+                    when {
+                        ui.editMode -> ui.editMode = false
+                        // Turned off by its app: say why instead of opening it (like One UI and Launcher3).
+                        !content.shortcut.enabled -> Toast.makeText(
+                            context,
+                            content.shortcut.disabledMessage ?: unavailable,
+                            Toast.LENGTH_SHORT,
+                        ).show()
+                        else -> actions.startPinnedShortcut(content.shortcut, bounds)
+                    }
+                },
+                // Its menu (Remove, App info) opens like an app's, and moving the finger picks it up.
+                // Without its app there's no menu: edit mode opens, as for a folder.
+                onLongClick = { bounds ->
+                    if (ui.dnd.allowsLongPress()) {
+                        val app = content.app
+                        if (app != null) ui.popup = AppPopupRequest(app, bounds, source) else ui.editMode = true
+                        ui.dnd.arm(DragItem.Shortcut(content), source, bounds, sourcePage = pagerPage)
+                    }
+                },
+                modifier = Modifier.fillMaxSize().wrapContentSize(Alignment.Center),
+            )
+        }
         is GridContent.Widget -> {
             // The menu is anchored to the widget's cells (the resize frame snaps to them).
             val cell = remember { CoordinatesRef() }
