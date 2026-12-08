@@ -1,6 +1,7 @@
 package com.homebase.launcher.ui.ring
 
 import android.graphics.Bitmap
+import android.graphics.ColorSpace
 import android.os.Looper
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.size
@@ -15,6 +16,8 @@ import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.unit.dp
 import com.homebase.launcher.HomePages
 import com.homebase.launcher.MainActivity
+import com.homebase.launcher.R
+import com.homebase.launcher.data.HomeSettings
 import com.homebase.launcher.testing.saveAs
 import java.util.Collections
 import java.util.concurrent.CountDownLatch
@@ -23,10 +26,12 @@ import java.util.concurrent.atomic.AtomicInteger
 import java.util.concurrent.atomic.AtomicReference
 import kotlin.concurrent.thread
 import kotlin.math.abs
+import kotlin.math.ceil
 import kotlinx.coroutines.runBlocking
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNotNull
+import org.junit.Assert.assertNull
 import org.junit.Assert.assertSame
 import org.junit.Assert.assertTrue
 import org.junit.Rule
@@ -55,13 +60,16 @@ class PlanetImagesTest {
     private val planetNames = HomePages.rings.map { it.config.planetDrawable }
     private fun id(name: String) = planetResId(resources, context.packageName, name)
 
-    /** A cache that decodes the real PNGs and records the thread of every decode. */
+    /** A cache that decodes the real images at the home screen's sizes and records the thread of every decode. */
     private class RecordingCache {
         val decodedOn: MutableList<Thread> = Collections.synchronizedList(mutableListOf())
-        val cache = PlanetImageCache(decode = { res, id ->
-            decodedOn += Thread.currentThread()
-            decodeBitmapResource(res, id)
-        })
+        val cache = PlanetImageCache(
+            decode = { res, id, size ->
+                decodedOn += Thread.currentThread()
+                decodeBitmapResource(res, id, size)
+            },
+            maxSizePx = HomePages::planetDecodeSizePx,
+        )
     }
 
     private val mainThread: Thread get() = Looper.getMainLooper().thread
@@ -75,8 +83,9 @@ class PlanetImagesTest {
         val again = recording.cache.get(resources, planet1) // a recreated home screen, say
 
         assertNotNull(first)
-        assertEquals(1024, first!!.width)
-        assertEquals(1024, first.height)
+        // As wide as page 1 can draw it on this 1008 px wide screen, not the image's 2000 px.
+        assertEquals(ceil(1008 * HomePages.rings[0].config.planetScale * HomeSettings.PLANET_MAX).toInt(), first!!.width)
+        assertEquals(first.width, first.height)
         assertSame(first, again)
         assertEquals(1, recording.decodedOn.size)
     }
@@ -94,7 +103,7 @@ class PlanetImagesTest {
 
         // The main thread then gets them without decoding again.
         val image = recording.cache.get(resources, id("planet_2"))
-        assertEquals(1024, image!!.width)
+        assertEquals(HomePages.planetDecodeSizePx(resources, id("planet_2")), image!!.width)
         assertEquals(planetNames.size, recording.decodedOn.size)
 
         // Preloading again (a recreated home screen) decodes nothing.
@@ -108,7 +117,7 @@ class PlanetImagesTest {
         val release = CountDownLatch(1)
         val decodes = AtomicInteger()
         val decoded = ImageBitmap(4, 4)
-        val cache = PlanetImageCache(decode = { _, _ ->
+        val cache = PlanetImageCache(decode = { _, _, _ ->
             decodes.incrementAndGet()
             started.countDown()
             release.await(10, TimeUnit.SECONDS)
@@ -166,9 +175,11 @@ class PlanetImagesTest {
 
         assertTrue(recording.decodedOn.isEmpty())
         assertFalse(recording.cache.isRequested(id("planet_missing")))
-        // The shaded blue sphere of page 1's placeholder colours, with nothing drawn in the corner.
+        // The shaded purple sphere of page 1's placeholder colours, with nothing drawn in the corner.
         val centre = shot.centreAverage()
-        assertTrue(Integer.toHexString(centre), android.graphics.Color.blue(centre) > android.graphics.Color.red(centre) + 60)
+        val green = android.graphics.Color.green(centre)
+        assertTrue(Integer.toHexString(centre), android.graphics.Color.blue(centre) > green + 60)
+        assertTrue(Integer.toHexString(centre), android.graphics.Color.red(centre) > green + 20)
         assertEquals(android.graphics.Color.BLACK, shot.getPixel(2, 2))
     }
 
@@ -187,6 +198,91 @@ class PlanetImagesTest {
         val deadline = System.currentTimeMillis() + 10_000
         while (!ids.all { shared.isDecoded(it) } && System.currentTimeMillis() < deadline) Thread.sleep(5)
         for (id in ids) assertTrue(shared.isDecoded(id))
+    }
+
+    @Test
+    fun decode_capsTheLongerSide_keepingTheSquareShapeAndTransparency() {
+        for (name in planetNames) {
+            val image = decodeBitmapResource(resources, id(name), maxSizePx = 500)!!.asAndroidBitmap()
+
+            assertEquals(name, 500, image.width)
+            assertEquals(name, 500, image.height)
+            assertEquals(name, Bitmap.Config.ARGB_8888, image.config)
+            assertTrue(name, image.hasAlpha())
+            assertEquals(name, ColorSpace.get(ColorSpace.Named.SRGB), image.colorSpace)
+            // Transparent corners around an opaque sphere in the middle.
+            assertEquals(name, 0, android.graphics.Color.alpha(image.getPixel(2, 2)))
+            assertEquals(name, 0, android.graphics.Color.alpha(image.getPixel(497, 497)))
+            assertEquals(name, 255, android.graphics.Color.alpha(image.getPixel(250, 250)))
+        }
+    }
+
+    @Test
+    fun decode_neverScalesUp() {
+        for (name in planetNames) {
+            val huge = decodeBitmapResource(resources, id(name), maxSizePx = 10_000)!!
+            val uncapped = decodeBitmapResource(resources, id(name))!!
+
+            assertEquals(name, 2000, huge.width)
+            assertEquals(name, 2000, huge.height)
+            assertEquals(name, 2000, uncapped.width)
+        }
+    }
+
+    @Test
+    fun decode_ofADrawableThatIsntABitmap_isNull() {
+        assertNull(decodeBitmapResource(resources, R.drawable.ic_drawer_back, maxSizePx = 500))
+    }
+
+    @Test
+    fun theSharedCache_decodesEachPlanetAsLargeAsItsPageDrawsIt_andNoLarger() {
+        assertDecodedAtDrawnSize(screenWidthPx = 1008)
+    }
+
+    /** A QHD+ screen (1440 px wide, like the S26+ at its highest resolution) needs larger images, still under 2000 px. */
+    @Test
+    @Config(qualifiers = "w411dp-h891dp-560dpi")
+    fun theSharedCache_onAQhdScreen_decodesLarger_stillUnderTheImageSize() {
+        assertDecodedAtDrawnSize(screenWidthPx = resources.displayMetrics.widthPixels)
+        assertTrue(resources.displayMetrics.widthPixels >= 1438)
+    }
+
+    private fun assertDecodedAtDrawnSize(screenWidthPx: Int) {
+        assertEquals(screenWidthPx, resources.displayMetrics.widthPixels)
+        val cache = PlanetImageCache(maxSizePx = HomePages::planetDecodeSizePx)
+        for (spec in HomePages.rings) {
+            val name = spec.config.planetDrawable
+            val image = cache.get(resources, id(name))!!
+            // The widest the ring draws it: the whole screen width times planetScale, slider at its maximum.
+            val largestDrawn = screenWidthPx * spec.config.planetScale * HomeSettings.PLANET_MAX
+            assertTrue("$name: ${image.width} px for $largestDrawn px", image.width >= largestDrawn)
+            assertTrue("$name: ${image.width} px for $largestDrawn px", image.width < largestDrawn + 2)
+            assertTrue(name, image.width < 2000)
+            assertEquals(name, image.width, image.height)
+        }
+    }
+
+    @Test
+    fun aNewScreenSize_decodesThePlanetAgainAtThatSize_otherwiseNever() {
+        var screenSize = 300
+        val sizes = Collections.synchronizedList(mutableListOf<Int>())
+        val cache = PlanetImageCache(
+            decode = { _, _, size ->
+                sizes += size
+                ImageBitmap(size, size)
+            },
+            maxSizePx = { _, _ -> screenSize },
+        )
+        val planet = id("planet_1")
+
+        val first = cache.get(resources, planet)
+        assertSame(first, cache.get(resources, planet))
+        screenSize = 400 // another screen resolution, chosen in the system settings
+        val second = cache.get(resources, planet)
+
+        assertEquals(listOf(300, 400), sizes)
+        assertEquals(400, second!!.width)
+        assertSame(second, cache.get(resources, planet))
     }
 
     /** The average colour of the middle 41 x 41 pixels. */

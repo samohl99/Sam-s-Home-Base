@@ -11,12 +11,12 @@ import androidx.compose.ui.unit.dp
  */
 @Immutable
 data class RingConfig(
-    /** Image name in res/drawable-nodpi, without ".png". A placeholder sphere is drawn until it exists. */
+    /** Image name in res/drawable-nodpi, without ".webp" or ".png". A placeholder sphere is drawn until it exists. */
     val planetDrawable: String,
-    /** Planet image width (the whole PNG, transparent margin included) as a fraction of the area width. */
+    /** Planet image width (the whole image, transparent margin included) as a fraction of the area width. */
     val planetScale: Float = 0.80f,
     /**
-     * Radius of the planet's sphere as a fraction of the PNG width. Apps behind the planet can't be
+     * Radius of the planet's sphere as a fraction of the image width. Apps behind the planet can't be
      * tapped through this circle, and the placeholder is drawn at this size.
      */
     val planetSphereRadius: Float = 0.24f,

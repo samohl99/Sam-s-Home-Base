@@ -15,12 +15,12 @@ import androidx.compose.ui.platform.LocalResources
 import androidx.compose.ui.res.painterResource
 
 /**
- * The planet in the middle of a ring: res/drawable-nodpi/<config.planetDrawable>.png
- * (planet_1.png and planet_2.png are in the project), or a simple shaded sphere of the same size
- * if that image is missing. Replacing a PNG needs no code change.
+ * The planet in the middle of a ring: res/drawable-nodpi/<config.planetDrawable>.webp or .png
+ * (planet_1.webp and planet_2.webp are in the project), or a simple shaded sphere of the same size
+ * if that image is missing. Replacing an image needs no code change.
  *
  * The image comes from [images], decoded once per process and usually ahead of the first frame
- * (HomePages.preloadPlanets), so composing a ring doesn't decode a 4 MB bitmap on the main thread.
+ * (HomePages.preloadPlanets), so composing a ring doesn't decode a 2000 px image on the main thread.
  */
 @Composable
 fun Planet(
@@ -36,7 +36,7 @@ fun Planet(
     if (resId != 0) {
         val image = remember(images, resId, resources) { images.get(resources, resId) }
         Image(
-            // A drawable that isn't a bitmap (a vector put in the PNG's place) loads the usual way.
+            // A drawable that isn't a bitmap (a vector put in the image's place) loads the usual way.
             painter = if (image != null) remember(image) { BitmapPainter(image) } else painterResource(resId),
             contentDescription = null,
             contentScale = ContentScale.Fit,
