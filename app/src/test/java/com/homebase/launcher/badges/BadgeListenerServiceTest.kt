@@ -3,14 +3,19 @@ package com.homebase.launcher.badges
 import android.app.Notification
 import android.app.NotificationChannel
 import android.app.NotificationManager
+import android.content.Context
+import android.content.ContextWrapper
 import android.os.Process
 import android.os.UserManager
 import android.service.notification.NotificationListenerService.Ranking
+import android.service.notification.NotificationListenerService.RankingMap
 import android.service.notification.StatusBarNotification
 import com.homebase.launcher.LauncherGraph
 import com.homebase.launcher.data.BadgeRepository
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
+import org.junit.Assert.assertNotSame
+import org.junit.Assert.assertSame
 import org.junit.Assert.assertTrue
 import org.junit.Before
 import org.junit.Test
@@ -22,6 +27,8 @@ import org.robolectric.Shadows.shadowOf
 import org.robolectric.annotation.Config
 import org.robolectric.shadow.api.Shadow
 import org.robolectric.shadows.ShadowNotificationListenerService
+import org.robolectric.util.ReflectionHelpers
+import org.robolectric.util.ReflectionHelpers.ClassParameter
 
 /** The listener with real notifications: what it reads from them and what it publishes. */
 @RunWith(RobolectricTestRunner::class)
@@ -34,6 +41,7 @@ class BadgeListenerServiceTest {
 
     @Before
     fun reset() {
+        // Each test has its own Application, so LauncherGraph.get gives it a fresh graph; start disconnected anyway.
         badges.setConnected(false)
     }
 
@@ -53,6 +61,15 @@ class BadgeListenerServiceTest {
     private fun sbn(n: Notification, pkg: String = "com.chat", id: Int = 1) =
         StatusBarNotification(pkg, pkg, id, null, 10_123, 0, 0, n, Process.myUserHandle(), 0L)
 
+    /** A ranking as the system would send it for [key] (the rest of a fresh Ranking: defaults). */
+    private fun ranking(key: String, showBadge: Boolean): Ranking = Ranking().also {
+        ReflectionHelpers.setField(it, "mKey", key)
+        ReflectionHelpers.setField(it, "mShowBadge", showBadge)
+    }
+
+    private fun rankingMap(vararg rankings: Ranking): RankingMap =
+        ReflectionHelpers.callConstructor(RankingMap::class.java, ClassParameter.from(Array<Ranking>::class.java, arrayOf(*rankings)))
+
     private fun awaitCounts(expected: Map<String, Int>) {
         val deadline = System.currentTimeMillis() + 5_000
         while (badges.counts.value != expected && System.currentTimeMillis() < deadline) Thread.sleep(10)
@@ -67,7 +84,6 @@ class BadgeListenerServiceTest {
         assertFalse(plain.isGroupSummary)
         assertFalse(plain.isOngoing)
         assertEquals("messages", plain.channelId)
-        assertEquals(4, plain.number)
         assertTrue(BadgeCounter.counts(plain))
 
         val summary = BadgeCounter.from(sbn(notification { setGroup("chats").setGroupSummary(true) }), 0L, null)
@@ -116,6 +132,69 @@ class BadgeListenerServiceTest {
         assertFalse(badges.connected.value)
         assertTrue(badges.counts.value.isEmpty())
         controller.destroy()
+    }
+
+    @Test
+    fun afterConnecting_followsEachChange_withoutReadingTheListAgain() {
+        val controller = Robolectric.buildService(BadgeListenerService::class.java).create()
+        val service = controller.get()
+        val shadow = Shadow.extract<ShadowNotificationListenerService>(service)
+        val ana = sbn(notification(), id = 1)
+        shadow.addActiveNotification(ana)
+        service.onListenerConnected()
+        awaitCounts(mapOf("com.chat#$serial" to 1))
+
+        // Posted: counted from the notification the system hands over. The list (still one chat
+        // notification here) isn't read again, or this would stay at 1.
+        service.onNotificationPosted(sbn(notification(title = "Eva"), id = 2), null)
+        // Notification.number doesn't change the count: One UI counts notifications.
+        val factura = sbn(notification(title = "Factura") { setNumber(5) }, pkg = "com.mail", id = 3)
+        service.onNotificationPosted(factura, null)
+        awaitCounts(mapOf("com.chat#$serial" to 2, "com.mail#$serial" to 1))
+
+        // Removed: dropped by its key, though the list would still have it.
+        service.onNotificationRemoved(ana, null)
+        awaitCounts(mapOf("com.chat#$serial" to 1, "com.mail#$serial" to 1))
+
+        // Badges turned off for the mail app, then on again: only the new ranking is read.
+        service.onNotificationRankingUpdate(rankingMap(ranking(factura.key, showBadge = false)))
+        awaitCounts(mapOf("com.chat#$serial" to 1))
+        service.onNotificationRankingUpdate(rankingMap(ranking(factura.key, showBadge = true)))
+        awaitCounts(mapOf("com.chat#$serial" to 1, "com.mail#$serial" to 1))
+
+        // A change that doesn't say which notification: the full list is read again (only Ana's there).
+        service.onNotificationPosted(null, null)
+        awaitCounts(mapOf("com.chat#$serial" to 1))
+
+        service.onListenerDisconnected()
+        controller.destroy()
+    }
+
+    @Test
+    fun countsArrivingAfterDisconnect_areDropped() {
+        val repository = BadgeRepository()
+        repository.set(mapOf("com.chat#0" to 1))
+        assertTrue("not connected yet", repository.counts.value.isEmpty())
+        repository.setConnected(true)
+        repository.set(mapOf("com.chat#0" to 1))
+        assertEquals(mapOf("com.chat#0" to 1), repository.counts.value)
+        repository.setConnected(false)
+        // A pass that was still counting when the listener went away.
+        repository.set(mapOf("com.chat#0" to 2))
+        assertTrue(repository.counts.value.isEmpty())
+    }
+
+    @Test
+    fun launcherGraph_isPerApplication() {
+        assertSame(LauncherGraph.get(context), LauncherGraph.get(context))
+        // Another Application (as each test has its own) doesn't get the previous one's graph.
+        val other = object : ContextWrapper(context) {
+            override fun getApplicationContext(): Context = this
+        }
+        val otherGraph = LauncherGraph.get(other)
+        assertSame(other, otherGraph.context)
+        assertNotSame(otherGraph, LauncherGraph.get(context))
+        assertSame(context, LauncherGraph.get(context).context)
     }
 
     @Test

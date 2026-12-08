@@ -93,12 +93,15 @@ class WidgetPageTest {
         compose.waitForIdle()
     }
 
-    /** The point at grid position (x, y) of page 3 (cell corners at whole numbers), in screen px. */
+    /**
+     * The point at grid position (x, y) of page 3 (cell corners at whole numbers), in screen px:
+     * from the cells the real grid measured (host.cells) and its padding inside the page.
+     */
     private fun gridPoint(x: Float, y: Float): Offset = with(compose.density) {
-        val cellW = (384.dp - 24.dp) / 4
-        val pageTop = StatusBar + 4.dp
-        val cellH = (832.dp - StatusBar - GestureBar - 32.dp - 104.dp - 8.dp) / 6
-        Offset((12.dp + cellW * x).toPx(), (pageTop + cellH * y).toPx())
+        val cells = checkNotNull(host.cells) { "page 3 isn't laid out" }
+        val left = WidgetGrid.PagePaddingX
+        val top = StatusBar + WidgetGrid.PagePaddingTop
+        Offset((left + (cells.cellWidthDp * x).dp).toPx(), (top + (cells.cellHeightDp * y).dp).toPx())
     }
 
     /** Long press driving both clocks: Compose's (home gestures) and the main looper's (the widget view's). */

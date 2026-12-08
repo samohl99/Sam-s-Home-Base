@@ -1,0 +1,12 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <!-- What TalkBack says after an app's name when its icon has a notification badge -->
+    <plurals name="badge_count">
+        <item quantity="one">%d notification</item>
+        <item quantity="other">%d notifications</item>
+    </plurals>
+    <!-- Badge style "Show without number": a dot, no count -->
+    <string name="badge_dot">Has notifications</string>
+    <!-- An app paused by Digital Wellbeing (app timer, Modes) or in a paused work profile; drawn grey -->
+    <string name="app_paused">Paused</string>
+</resources>

@@ -134,7 +134,7 @@ class AppPickerSheetTest {
 
     @Test
     @Config(qualifiers = "+night")
-    fun darkMode_picker() {
+    fun darkMode_picker_screenshot() {
         pick(PickPurpose.FolderAdd(Fixtures.folder.id))
         compose.onNode(pickerCell("A2")).performClick()
         compose.waitForIdle()

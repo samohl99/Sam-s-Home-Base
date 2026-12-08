@@ -16,8 +16,7 @@ class BadgeCounterTest {
         hasText: Boolean = true,
         ongoing: Boolean = false,
         channel: String? = "messages",
-        number: Int = 0,
-    ) = BadgeNotification(pkg, user, canShowBadge, summary, hasText, ongoing, channel, number)
+    ) = BadgeNotification(pkg, user, canShowBadge, summary, hasText, ongoing, channel)
 
     @Test
     fun plainNotification_counts() {
@@ -60,12 +59,10 @@ class BadgeCounterTest {
     }
 
     @Test
-    fun oneUiCountsNotifications_launcher3CountsTheirNumbers() {
-        val list = listOf(n(number = 5), n(number = 0), n(number = 2), n(summary = true, number = 7))
-        // One UI's "Show with number": how many notifications.
+    fun oneUiCountsNotifications() {
+        val list = listOf(n(), n(), n(), n(summary = true))
+        // One UI's "Show with number": how many notifications (Notification.number isn't read).
         assertEquals(mapOf("com.chat#0" to 3), BadgeCounter.countByApp(list))
-        // Launcher3: each notification's number, at least 1; the summary still doesn't count.
-        assertEquals(mapOf("com.chat#0" to 8), BadgeCounter.countByApp(list, BadgeCountMode.NOTIFICATION_NUMBERS))
     }
 
     @Test

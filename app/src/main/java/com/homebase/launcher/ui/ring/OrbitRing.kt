@@ -44,9 +44,9 @@ import androidx.compose.ui.input.pointer.positionChange
 import androidx.compose.ui.input.pointer.util.VelocityTracker
 import androidx.compose.ui.input.pointer.util.addPointerInputChange
 import androidx.compose.ui.layout.Layout
+import androidx.compose.ui.layout.LayoutCoordinates
 import androidx.compose.ui.layout.layoutId
 import androidx.compose.ui.layout.onGloballyPositioned
-import androidx.compose.ui.layout.positionInWindow
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.semantics.Role
@@ -55,6 +55,7 @@ import androidx.compose.ui.semantics.onClick
 import androidx.compose.ui.semantics.onLongClick
 import androidx.compose.ui.semantics.role
 import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.semantics.stateDescription
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
@@ -65,6 +66,8 @@ import androidx.compose.ui.unit.sp
 import com.homebase.launcher.data.AppEntry
 import com.homebase.launcher.data.BadgeStyle
 import com.homebase.launcher.ui.components.IconBadge
+import com.homebase.launcher.ui.components.PausedIconFilter
+import com.homebase.launcher.ui.components.itemStateDescription
 import com.homebase.launcher.ui.gestures.LocalTouchClaims
 import kotlin.math.PI
 import kotlin.math.abs
@@ -114,7 +117,10 @@ fun OrbitRing(
     fun boundsInWindow(index: Int): Rect? {
         val g = holder.geometry ?: return null
         if (index !in 0 until g.count) return null
-        return g.iconBounds(g.transform(index, state.position)).translate(holder.windowOffset)
+        val c = holder.coordinates?.takeIf { it.isAttached } ?: return null
+        val r = g.iconBounds(g.transform(index, state.position))
+        // Through every layer above the ring: edit mode draws the whole page at 80%.
+        return Rect(c.localToWindow(r.topLeft), c.localToWindow(r.bottomRight))
     }
 
     fun click(index: Int) {
@@ -151,7 +157,7 @@ fun OrbitRing(
     Layout(
         modifier = modifier
             .onGloballyPositioned {
-                holder.windowOffset = it.positionInWindow()
+                holder.coordinates = it
                 probe?.coordinates = it
             }
             .pointerInput(state) {
@@ -213,12 +219,14 @@ fun OrbitRing(
             if (dragPreview?.gap != null) GapMarker(iconMaxDp, Modifier.layoutId(GapId))
             apps.forEachIndexed { index, app ->
                 key(app.key) {
+                    val badge = badgeFor(app)
+                    val itemState = itemStateDescription(badge, badgeStyle, app.paused)
                     RingItem(
                         app = app,
                         iconSizeDp = iconMaxDp,
                         itemWidthDp = itemWidthDp,
                         pressed = pressed == index,
-                        badge = badgeFor(app),
+                        badge = badge,
                         badgeStyle = badgeStyle,
                         labelAlpha = {
                             holder.geometry?.let { g ->
@@ -230,6 +238,7 @@ fun OrbitRing(
                             .layoutId(index)
                             .semantics(mergeDescendants = true) {
                                 contentDescription = app.label
+                                if (itemState != null) stateDescription = itemState
                                 role = Role.Button
                                 onClick { click(index); true }
                                 onLongClick { longClick(index); true }
@@ -313,7 +322,9 @@ fun OrbitRing(
 /** Geometry from the last layout pass, shared with gesture handling and drawing (not snapshot state). */
 private class GeometryHolder {
     var geometry: RingGeometry? = null
-    var windowOffset: Offset = Offset.Zero
+
+    /** The ring's layout, to map icon bounds into the window (through any scaled layers above it). */
+    var coordinates: LayoutCoordinates? = null
 }
 
 @Composable
@@ -337,7 +348,12 @@ private fun RingItem(
                     scaleY = pressScale
                 },
         ) {
-            Image(bitmap = app.icon, contentDescription = null, modifier = Modifier.fillMaxSize())
+            Image(
+                bitmap = app.icon,
+                contentDescription = null,
+                colorFilter = if (app.paused) PausedIconFilter else null,
+                modifier = Modifier.fillMaxSize(),
+            )
             if (badge > 0) IconBadge(badge, badgeStyle, Modifier.align(Alignment.TopEnd).offset(x = 4.dp, y = (-4).dp))
         }
         Spacer(Modifier.height(LabelGap))

@@ -3,6 +3,7 @@ package com.homebase.launcher
 import android.app.WallpaperColors
 import android.app.WallpaperManager
 import android.content.Intent
+import android.content.res.Configuration
 import android.graphics.Color
 import android.os.Bundle
 import android.os.Handler
@@ -35,8 +36,12 @@ class MainActivity : ComponentActivity() {
         if (which and WallpaperManager.FLAG_SYSTEM != 0) applySystemBarIcons(colors)
     }
 
+    /** Light or dark (Configuration.UI_MODE_NIGHT_*) as this activity was created. */
+    private var nightMode = Configuration.UI_MODE_NIGHT_UNDEFINED
+
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
+        nightMode = resources.configuration.uiMode and Configuration.UI_MODE_NIGHT_MASK
         enableEdgeToEdge(
             statusBarStyle = SystemBarStyle.dark(Color.TRANSPARENT),
             navigationBarStyle = SystemBarStyle.dark(Color.TRANSPARENT),
@@ -53,6 +58,22 @@ class MainActivity : ComponentActivity() {
             MaterialTheme(colorScheme = colors) {
                 HomeScreen(viewModel = viewModel(), homePresses = homePresses)
             }
+        }
+    }
+
+    /**
+     * The activity handles uiMode changes itself (the manifest's configChanges), so it isn't
+     * recreated when dark mode turns on or off. Compose follows by itself, but widget views keep
+     * the colours they were inflated with (layout XML, values-night, theme attributes). Like
+     * Launcher3, start over with a new activity: its context makes the widget host inflate them
+     * again, so widgets switch with the system as they do on One UI Home.
+     */
+    override fun onConfigurationChanged(newConfig: Configuration) {
+        super.onConfigurationChanged(newConfig)
+        val newNightMode = newConfig.uiMode and Configuration.UI_MODE_NIGHT_MASK
+        if (newNightMode != nightMode) {
+            nightMode = newNightMode
+            recreate()
         }
     }
 

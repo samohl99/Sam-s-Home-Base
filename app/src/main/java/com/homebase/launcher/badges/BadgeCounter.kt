@@ -19,19 +19,8 @@ data class BadgeNotification(
     /** Ongoing ("can't swipe away") notification, e.g. a running timer or a foreground service. */
     val isOngoing: Boolean = false,
     val channelId: String? = null,
-    /** Notification.number: how many items an app says one notification stands for (0 = not set). */
-    val number: Int = 0,
 ) {
     val badgeKey: String get() = AppEntry.badgeKey(packageName, userSerial)
-}
-
-/** How a badge's number is worked out. */
-enum class BadgeCountMode {
-    /** One per notification, like One UI's "Show with number". */
-    NOTIFICATIONS,
-
-    /** Launcher3's dot count: each notification counts its Notification.number (at least 1). */
-    NOTIFICATION_NUMBERS,
 }
 
 /**
@@ -53,22 +42,24 @@ object BadgeCounter {
         else -> true
     }
 
-    /** Badge counts by [AppEntry.badgeKey]; apps with nothing to count are left out. */
-    fun countByApp(
-        notifications: Iterable<BadgeNotification>,
-        mode: BadgeCountMode = BadgeCountMode.NOTIFICATIONS,
-    ): Map<String, Int> {
+    /**
+     * Badge counts by [AppEntry.badgeKey]: one per notification that counts, like One UI's "Show
+     * with number" (Notification.number is ignored). Apps with nothing to count are left out.
+     */
+    fun countByApp(notifications: Iterable<BadgeNotification>): Map<String, Int> {
         val result = HashMap<String, Int>()
         for (n in notifications) {
-            if (!counts(n)) continue
-            val add = when (mode) {
-                BadgeCountMode.NOTIFICATIONS -> 1
-                BadgeCountMode.NOTIFICATION_NUMBERS -> maxOf(1, n.number)
-            }
-            result.merge(n.badgeKey, add, Int::plus)
+            if (counts(n)) result.merge(n.badgeKey, 1, Int::plus)
         }
         return result
     }
+
+    /**
+     * [n] with what [ranking] (the notification's new ranking) says about badges: the user can turn
+     * them off per app or channel, and an app can move a notification to another channel.
+     */
+    fun reranked(n: BadgeNotification, ranking: Ranking): BadgeNotification =
+        n.copy(canShowBadge = ranking.canShowBadge(), channelId = ranking.channel?.id ?: n.channelId)
 
     /**
      * Reads what the rules need from a posted notification. [ranking] is the notification's
@@ -87,7 +78,6 @@ object BadgeCounter {
             hasTitleOrText = !title.isNullOrEmpty() || !text.isNullOrEmpty(),
             isOngoing = notification.flags and Notification.FLAG_ONGOING_EVENT != 0,
             channelId = ranking?.channel?.id ?: notification.channelId,
-            number = notification.number,
         )
     }
 }

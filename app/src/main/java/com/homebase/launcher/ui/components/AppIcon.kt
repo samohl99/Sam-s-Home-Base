@@ -25,6 +25,8 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Rect
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.ColorFilter
+import androidx.compose.ui.graphics.ColorMatrix
 import androidx.compose.ui.graphics.Shadow
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
@@ -33,12 +35,15 @@ import androidx.compose.ui.layout.LayoutCoordinates
 import androidx.compose.ui.layout.boundsInWindow
 import androidx.compose.ui.layout.onGloballyPositioned
 import androidx.compose.ui.platform.LocalHapticFeedback
+import androidx.compose.ui.res.pluralStringResource
+import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.onClick
 import androidx.compose.ui.semantics.onLongClick
 import androidx.compose.ui.semantics.role
 import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.semantics.stateDescription
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
@@ -46,6 +51,7 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import com.homebase.launcher.R
 import com.homebase.launcher.data.AppEntry
 import com.homebase.launcher.data.BadgeStyle
 import com.homebase.launcher.ui.gestures.LocalTouchClaims
@@ -72,9 +78,30 @@ val HomeLabelStyle = TextStyle(
     shadow = Shadow(color = Color.Black.copy(alpha = 0.6f), offset = Offset(0f, 1f), blurRadius = 4f),
 )
 
+/** Greyscale, for apps that can't be opened right now ([AppEntry.paused]), as One UI and Launcher3 draw them. */
+val PausedIconFilter: ColorFilter = ColorFilter.colorMatrix(ColorMatrix().apply { setToSaturation(0f) })
+
 /**
- * An app as One UI shows it: icon, optional label underneath and a notification badge.
- * Tap opens it, long press opens its menu. Callbacks get the icon's bounds in window coordinates.
+ * What TalkBack says about a home item after its name: that it's paused, and its notification
+ * badge ("3 notificaciones", or "Tiene notificaciones" for the dot style). Null when there's
+ * nothing to add (no badge, or badges turned off).
+ */
+@Composable
+fun itemStateDescription(badge: Int, badgeStyle: BadgeStyle, paused: Boolean = false): String? {
+    val badgeText = when {
+        badge <= 0 -> null
+        badgeStyle == BadgeStyle.NUMBER -> pluralStringResource(R.plurals.badge_count, badge, badge)
+        badgeStyle == BadgeStyle.DOT -> stringResource(R.string.badge_dot)
+        else -> null
+    }
+    val pausedText = if (paused) stringResource(R.string.app_paused) else null
+    return listOfNotNull(pausedText, badgeText).joinToString(", ").ifEmpty { null }
+}
+
+/**
+ * An app as One UI shows it: icon, optional label underneath and a notification badge; grey
+ * while it's paused. Tap opens it, long press opens its menu. Callbacks get the icon's bounds in
+ * window coordinates.
  */
 @Composable
 fun AppIcon(
@@ -98,14 +125,21 @@ fun AppIcon(
         labelStyle = labelStyle,
         badge = badge,
         badgeStyle = badgeStyle,
+        paused = app.paused,
     ) {
-        Image(app.icon, contentDescription = null, modifier = Modifier.size(iconSize))
+        Image(
+            app.icon,
+            contentDescription = null,
+            colorFilter = if (app.paused) PausedIconFilter else null,
+            modifier = Modifier.size(iconSize),
+        )
     }
 }
 
 /**
  * Any home item with an icon and a label (apps, folders): press feedback, tap, long press with
- * haptics, a badge, accessibility, and the icon's window bounds for animations and menus.
+ * haptics, a badge, accessibility (name, badge and [paused] state), and the icon's window bounds
+ * for animations and menus. [icon] draws the icon itself, grey when [paused].
  */
 @Composable
 fun LauncherItem(
@@ -118,6 +152,7 @@ fun LauncherItem(
     labelStyle: TextStyle = HomeLabelStyle,
     badge: Int = 0,
     badgeStyle: BadgeStyle = BadgeStyle.NUMBER,
+    paused: Boolean = false,
     icon: @Composable () -> Unit,
 ) {
     val haptics = LocalHapticFeedback.current
@@ -127,6 +162,7 @@ fun LauncherItem(
     val pressScale by animateFloatAsState(if (pressed) 0.9f else 1f, label = "press")
     val currentClick by rememberUpdatedState(onClick)
     val currentLongClick by rememberUpdatedState(onLongClick)
+    val state = itemStateDescription(badge, badgeStyle, paused)
 
     fun bounds(): Rect = holder.coordinates?.takeIf { it.isAttached }?.boundsInWindow() ?: Rect.Zero
     fun longClick() {
@@ -140,6 +176,7 @@ fun LauncherItem(
         modifier = modifier
             .semantics(mergeDescendants = true) {
                 contentDescription = label
+                if (state != null) stateDescription = state
                 role = Role.Button
                 onClick { currentClick(bounds()); true }
                 if (currentLongClick != null) onLongClick { longClick(); true }

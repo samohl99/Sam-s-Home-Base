@@ -37,7 +37,15 @@ class LauncherGraph private constructor(context: Context) {
         @Volatile
         private var instance: LauncherGraph? = null
 
-        fun get(context: Context): LauncherGraph =
-            instance ?: synchronized(this) { instance ?: LauncherGraph(context).also { instance = it } }
+        /**
+         * The graph of [context]'s application. A different Application object (only in tests,
+         * where each test gets its own) gets a fresh graph, like WidgetHostManager.getInstance.
+         */
+        fun get(context: Context): LauncherGraph {
+            val app = context.applicationContext
+            return instance?.takeIf { it.context === app } ?: synchronized(this) {
+                instance?.takeIf { it.context === app } ?: LauncherGraph(app).also { instance = it }
+            }
+        }
     }
 }
