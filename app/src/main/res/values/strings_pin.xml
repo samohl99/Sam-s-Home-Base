@@ -1,0 +1,14 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <!-- The card other apps' "Add to Home screen" requests open (shortcuts and widgets). -->
+    <string name="pin_title">Add to Home screen</string>
+    <string name="pin_add">Add</string>
+    <string name="pin_cancel">Cancel</string>
+    <!-- A widget's size in cells, under its name on the card: columns × rows. -->
+    <string name="pin_widget_size">%1$d × %2$d</string>
+
+    <!-- A pinned shortcut the app turned off: tapping it says this (unless the app gave its own reason). -->
+    <string name="pin_shortcut_unavailable">Shortcut isn\'t available</string>
+    <!-- What TalkBack says after such a shortcut's name. -->
+    <string name="pin_shortcut_unavailable_state">Not available</string>
+</resources>

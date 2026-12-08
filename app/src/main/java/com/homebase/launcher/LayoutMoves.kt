@@ -27,6 +27,8 @@ import com.homebase.launcher.ui.dnd.MoveResult
  * - On a grid page an item needs free cells (also those of hidden or uninstalled apps' items,
  *   which keep them); an app dropped onto an app makes a folder of the two, onto a folder joins it.
  *   An item can go on a new page after the last one holding something.
+ * - A shortcut another app pinned moves between grid cells and to Remove only: it never goes on
+ *   a ring or the dock, never joins a folder, and nothing joins it.
  * - A ring keeps the app at its front unless that app is the one moving; then the app that slides
  *   into its place is in front (so the ring never seems to spin after a drop).
  */

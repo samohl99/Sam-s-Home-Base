@@ -9,6 +9,8 @@ import com.homebase.launcher.data.AppEntry
 import com.homebase.launcher.data.DrawerSort
 import com.homebase.launcher.data.HomeLayout
 import com.homebase.launcher.data.HomeSettings
+import com.homebase.launcher.data.PinnedShortcut
+import com.homebase.launcher.data.PinnedShortcuts
 import com.homebase.launcher.data.Refs
 import com.homebase.launcher.data.SavedRing
 import com.homebase.launcher.ui.CreatedFolder
@@ -50,9 +52,18 @@ class HomeViewModel(application: Application) : AndroidViewModel(application) {
     private val settingsStore = graph.settings
     private val launcherApps = application.getSystemService(LauncherApps::class.java)
 
+    /** Shortcuts other apps pinned to the grid pages, kept pinned while they're on them. */
+    private val pinnedShortcuts = PinnedShortcuts.get(application)
+
     val model: StateFlow<HomeModel> =
-        combine(graph.apps.apps, rings.state, layoutStore.state, settingsStore.state, graph.badges.counts) { apps, saved, layout, settings, badges ->
-            buildHomeModel(apps, saved, layout, settings, badges)
+        combine(
+            combine(graph.apps.apps, pinnedShortcuts.state, ::Pair),
+            rings.state,
+            layoutStore.state,
+            settingsStore.state,
+            graph.badges.counts,
+        ) { (apps, shortcuts), saved, layout, settings, badges ->
+            buildHomeModel(apps, saved, layout, settings, badges, shortcuts)
         }
             .flowOn(Dispatchers.Default)
             .stateIn(viewModelScope, SharingStarted.Eagerly, buildHomeModel(null, emptyMap(), HomeLayout(), HomeSettings(), emptyMap()))
@@ -61,6 +72,9 @@ class HomeViewModel(application: Application) : AndroidViewModel(application) {
         viewModelScope.launch {
             graph.apps.apps.filterNotNull().filter { it.isNotEmpty() }.collect { apps -> onAppsChanged(apps) }
         }
+        // The home screen is (re)starting: Home Base may have become the default home since the
+        // last look, and only then can pinned shortcuts be read.
+        pinnedShortcuts.refresh()
     }
 
     /**
@@ -271,13 +285,18 @@ class HomeViewModel(application: Application) : AndroidViewModel(application) {
     }
 }
 
-/** Builds what the home screen shows from the saved layout and the installed apps. */
+/**
+ * Builds what the home screen shows from the saved layout and the installed apps. [shortcuts] are
+ * the pinned shortcuts the system knows, by ref (see [PinnedShortcuts]): a shortcut on the grid
+ * pages shows only once it's there.
+ */
 internal fun buildHomeModel(
     apps: List<AppEntry>?,
     saved: Map<Int, SavedRing>,
     layout: HomeLayout,
     settings: HomeSettings,
     badges: Map<String, Int>,
+    shortcuts: Map<String, PinnedShortcut> = emptyMap(),
 ): HomeModel {
     val all = apps.orEmpty()
     val hidden = settings.hiddenApps
@@ -326,6 +345,8 @@ internal fun buildHomeModel(
         val content = when {
             Refs.isWidget(item.ref) -> Refs.widgetId(item.ref)?.let { GridContent.Widget(it) }
             Refs.isFolder(item.ref) -> folders[item.ref]?.takeIf { it.apps.isNotEmpty() }?.let { GridContent.FolderContent(it) }
+            // A shortcut shows also while its app is hidden: it was put on the home screen on purpose.
+            Refs.isShortcut(item.ref) -> shortcuts[item.ref]?.let { GridContent.Shortcut(it, shortcutApp(it, all)) }
             else -> byKey[item.ref]?.let { GridContent.App(it) }
         }
         content?.let { GridItemUi(item, it) }
@@ -343,4 +364,10 @@ internal fun buildHomeModel(
         badges = badges,
         loading = apps == null,
     )
+}
+
+/** The app [shortcut] belongs to: its activity's entry, else any of its package's in the same profile. */
+private fun shortcutApp(shortcut: PinnedShortcut, apps: List<AppEntry>): AppEntry? {
+    val own = apps.filter { it.packageName == shortcut.packageName && it.userSerial == shortcut.userSerial }
+    return own.firstOrNull { it.component == shortcut.activity } ?: own.firstOrNull()
 }

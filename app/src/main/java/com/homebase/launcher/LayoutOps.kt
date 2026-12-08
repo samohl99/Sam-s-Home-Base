@@ -165,6 +165,23 @@ internal object LayoutOps {
         return Placed(l.copy(gridItems = l.gridItems + item), item)
     }
 
+    /**
+     * A shortcut or widget another app asked to pin ("Add to Home screen"), in the first free
+     * [spanX] x [spanY] area of the grid pages ([placeInFirstFreeCell]: a new page when they're
+     * full). A shortcut already on them isn't placed twice: null then, like Launcher3.
+     */
+    fun placePinned(
+        l: HomeLayout,
+        ref: String,
+        spanX: Int,
+        spanY: Int,
+        ctx: LayoutMoves.Context,
+        newItemId: () -> String = Refs::newItemId,
+    ): Placed? {
+        if (Refs.isShortcut(ref) && l.gridItems.any { it.ref == ref }) return null
+        return placeInFirstFreeCell(l, ref, spanX, spanY, ctx, newItemId)
+    }
+
     /** The last grid page holding something, or -1 when they're all empty. */
     fun lastUsedPage(l: HomeLayout): Int = l.gridItems.maxOfOrNull { it.page } ?: -1
 

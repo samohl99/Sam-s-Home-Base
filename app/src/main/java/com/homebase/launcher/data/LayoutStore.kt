@@ -18,7 +18,8 @@ import org.json.JSONObject
  * custom order, the grid pages (One UI's standard home pages, from page 3 on) and page 1's widget slot.
  *
  * Items are referred to by "refs": an app key ("pkg/.Activity#userSerial"), a folder id
- * ("folder:…") or a widget ("widget:<appWidgetId>"). See [Refs].
+ * ("folder:…"), a widget ("widget:<appWidgetId>") or a shortcut another app pinned
+ * ("shortcut:<pkg>/<shortcutId>#<userSerial>", grid pages only). See [Refs].
  */
 @Immutable
 data class HomeLayout(
@@ -31,7 +32,7 @@ data class HomeLayout(
     /** The app drawer's custom order: app keys and folder ids. Apps not listed go at the end. */
     val drawerOrder: List<String> = emptyList(),
     val drawerSort: DrawerSort = DrawerSort.CUSTOM,
-    /** Apps, folders and widgets on the grid pages (page 3 on), each on its [GridItem.page]. */
+    /** Apps, folders, widgets and pinned shortcuts on the grid pages (page 3 on), each on its [GridItem.page]. */
     val gridItems: List<GridItem> = emptyList(),
     /** The widget in page 1's slot above the ring, if any. */
     val slotWidgetId: Int? = null,
@@ -83,20 +84,48 @@ data class GridItem(
 
 enum class DrawerSort { CUSTOM, ALPHABETICAL }
 
+/** A pinned shortcut's ref read back: shortcut [id] of [packageName] in the profile [userSerial]. */
+@Immutable
+data class ShortcutRef(val packageName: String, val id: String, val userSerial: Long)
+
 /** Helpers for the string refs used in [HomeLayout]. */
 object Refs {
     private const val FOLDER = "folder:"
     private const val WIDGET = "widget:"
+    private const val SHORTCUT = "shortcut:"
 
     fun isFolder(ref: String) = ref.startsWith(FOLDER)
     fun isWidget(ref: String) = ref.startsWith(WIDGET)
-    fun isApp(ref: String) = !isFolder(ref) && !isWidget(ref)
+
+    /** A shortcut another app pinned ("Add to Home screen"). It lives on the grid pages only. */
+    fun isShortcut(ref: String) = ref.startsWith(SHORTCUT)
+    fun isApp(ref: String) = !isFolder(ref) && !isWidget(ref) && !isShortcut(ref)
 
     fun newFolderId() = FOLDER + UUID.randomUUID().toString().take(8)
     fun newItemId() = "item:" + UUID.randomUUID().toString().take(8)
 
     fun widget(appWidgetId: Int) = "$WIDGET$appWidgetId"
     fun widgetId(ref: String): Int? = if (isWidget(ref)) ref.removePrefix(WIDGET).toIntOrNull() else null
+
+    /**
+     * The ref of [packageName]'s pinned shortcut [id] in the profile [userSerial]:
+     * "shortcut:<package>/<id>#<userSerial>". Package names have no '/' or '#' and the serial is
+     * what follows the last '#', so any id (which may hold both) reads back with [shortcutOf].
+     */
+    fun shortcut(packageName: String, id: String, userSerial: Long) = "$SHORTCUT$packageName/$id#$userSerial"
+
+    fun shortcut(ref: ShortcutRef) = shortcut(ref.packageName, ref.id, ref.userSerial)
+
+    /** What [shortcut] wrote, or null when [ref] isn't a shortcut ref or can't be read. */
+    fun shortcutOf(ref: String): ShortcutRef? {
+        if (!isShortcut(ref)) return null
+        val body = ref.substring(SHORTCUT.length)
+        val slash = body.indexOf('/')
+        val hash = body.lastIndexOf('#')
+        if (slash <= 0 || hash <= slash + 1) return null
+        val serial = body.substring(hash + 1).toLongOrNull() ?: return null
+        return ShortcutRef(body.substring(0, slash), body.substring(slash + 1, hash), serial)
+    }
 }
 
 /** Grid placement maths for one grid page: callers pass that page's items. */

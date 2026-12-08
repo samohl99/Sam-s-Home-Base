@@ -8,6 +8,7 @@ import androidx.compose.ui.graphics.ImageBitmap
 import com.homebase.launcher.data.AppEntry
 import com.homebase.launcher.data.Refs
 import com.homebase.launcher.ui.FolderUi
+import com.homebase.launcher.ui.GridContent
 import com.homebase.launcher.ui.ItemSource
 
 /** Where a dragged item is dropped: what [com.homebase.launcher.ui.HomeActions.moveItem] gets. */
@@ -60,6 +61,14 @@ sealed interface DragItem {
     /** A widget of [spanX] x [spanY] cells; [preview] is a picture of it taken when it was picked up. */
     data class Widget(val appWidgetId: Int, val spanX: Int, val spanY: Int, val preview: ImageBitmap?) : DragItem {
         override val ref: String get() = Refs.widget(appWidgetId)
+    }
+
+    /**
+     * A shortcut another app pinned, as its grid cell shows it ([content]). It moves between grid
+     * cells and to Remove only: rings, the dock and folders hold apps.
+     */
+    data class Shortcut(val content: GridContent.Shortcut) : DragItem {
+        override val ref: String get() = content.shortcut.ref
     }
 }
 

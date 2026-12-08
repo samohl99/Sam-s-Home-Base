@@ -60,6 +60,23 @@
             </intent-filter>
         </activity>
 
+        <!-- Other apps' "Add to Home screen" requests: pinned shortcuts (Chrome, WhatsApp chats,
+             contacts) and widgets (an app's own "Add widget" button). The system looks for this
+             activity in the default home app's package; without it, apps hide those options or
+             their requests fail. Opens in its own task over the app that asked, never in Recents. -->
+        <activity
+            android:name=".pin.PinRequestActivity"
+            android:excludeFromRecents="true"
+            android:exported="true"
+            android:taskAffinity=""
+            android:theme="@style/Theme.HomeBase.PinRequest">
+            <intent-filter>
+                <action android:name="android.content.pm.action.CONFIRM_PIN_SHORTCUT" />
+                <action android:name="android.content.pm.action.CONFIRM_PIN_APPWIDGET" />
+                <category android:name="android.intent.category.DEFAULT" />
+            </intent-filter>
+        </activity>
+
         <!-- Home screen settings; also reachable from Settings > Apps > Home Base. -->
         <activity
             android:name=".settings.HomeSettingsActivity"
