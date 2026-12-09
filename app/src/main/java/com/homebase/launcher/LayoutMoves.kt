@@ -36,7 +36,8 @@ import com.homebase.launcher.ui.dnd.MoveResult
  * - A ring keeps the app at its front unless that app is the one moving; then the app that slides
  *   into its place is in front (so the ring never seems to spin after a drop).
  * - Inside an open folder its own apps change places ([DropSpot.FolderPos]); the folder keeps
- *   every app, also in the Apps screen, where apps dragged out are otherwise copied.
+ *   every app, also in the Apps screen, where apps dragged out are otherwise copied. A place
+ *   counts the apps the folder shows ([Context.shownIn]): saved apps it doesn't show keep theirs.
  * - A grid page the move leaves empty goes, the pages after it moving down one
  *   ([LayoutOps.compactGridPages]); only once it's dropped, never while it's dragged.
  */
@@ -52,7 +53,17 @@ object LayoutMoves {
         val folderName: String,
         /** Most apps each ring page holds, by page id. */
         val ringMax: Map<Int, Int> = HomePages.rings.associate { it.id to it.maxApps },
-    )
+        /**
+         * Keys in [shown] that the Apps screen's folders don't show: the work apps while the Apps
+         * screen has Personal and Work tabs (its folders are on the Personal tab; one saved in such
+         * a folder shows loose on the Work tab). Home's folders show them.
+         */
+        val notInAppsScreenFolders: Set<String> = emptySet(),
+    ) {
+        /** App keys that would show in folder [folderId] of [layout]: [shown], less [notInAppsScreenFolders] for an Apps screen folder. */
+        fun shownIn(layout: HomeLayout, folderId: String): Set<String> =
+            if (notInAppsScreenFolders.isNotEmpty() && folderId in layout.drawerFolderIds) shown - notInAppsScreenFolders else shown
+    }
 
     sealed interface Result {
         data class Moved(val layout: HomeLayout, val rings: Map<Int, SavedRing>) : Result
@@ -77,7 +88,8 @@ object LayoutMoves {
             // Rearranging an open folder: only its own apps, and nothing else changes (not even in
             // the Apps screen, whose apps are otherwise copied; never dissolving the folder).
             if (from !is ItemSource.InFolder || from.folderId != to.folderId || !Refs.isApp(ref)) return refused
-            return Result.Moved(LayoutOps.folderMove(layout, to.folderId, ref, to.index, ctx.shown), rings)
+            // Its place counts the apps the open folder shows, as the panel lays them out.
+            return Result.Moved(LayoutOps.folderMove(layout, to.folderId, ref, to.index, ctx.shownIn(layout, to.folderId)), rings)
         }
         val copy = isCopy(layout, from)
         if ((to is DropSpot.Ring || to is DropSpot.Dock) && !Refs.isApp(ref)) return refused

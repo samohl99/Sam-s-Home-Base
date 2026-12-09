@@ -39,6 +39,7 @@ import com.homebase.launcher.ui.HomeModel
 import com.homebase.launcher.ui.HomeScreenContent
 import com.homebase.launcher.ui.HomeUiState
 import com.homebase.launcher.ui.ItemSource
+import com.homebase.launcher.ui.drawer.ProfileTabs
 import com.homebase.launcher.testing.Fixtures
 import com.homebase.launcher.testing.RecordingActions
 import kotlinx.coroutines.CoroutineScope
@@ -109,13 +110,17 @@ class FakeHomeActions(
         calls += "gridRemove:$itemId"
     }
 
-    /** What [LayoutOps] needs to know, as HomeViewModel works it out: the apps that show, the grid size. */
+    /**
+     * What [LayoutOps] needs to know, as HomeViewModel works it out: the apps that show (and those
+     * the Apps screen's folders don't), the grid size.
+     */
     val editContext: LayoutMoves.Context
         get() = LayoutMoves.Context(
             shown = apps.map { it.key }.filterTo(HashSet()) { it !in settings.hiddenApps },
             columns = settings.gridColumns,
             rows = settings.gridRows,
             folderName = "Folder",
+            notInAppsScreenFolders = ProfileTabs.notInAppsScreenFolders(apps),
         )
 
     override fun folderCreate(name: String, keys: List<String>, inDrawer: Boolean): String {

@@ -163,7 +163,10 @@ class HomeViewModel(application: Application) : AndroidViewModel(application) {
         return graph.apps.apps.value.orEmpty().mapNotNullTo(HashSet()) { app -> app.key.takeIf { it !in hidden } }
     }
 
-    /** What layout edits need besides the saved layout: the apps that show, the grid pages' size. */
+    /**
+     * What layout edits need besides the saved layout: the apps that show (and those the Apps
+     * screen's folders don't, as [buildHomeModel] works it out), the grid pages' size.
+     */
     private fun editContext(): LayoutMoves.Context {
         val settings = settingsStore.state.value
         return LayoutMoves.Context(
@@ -171,6 +174,7 @@ class HomeViewModel(application: Application) : AndroidViewModel(application) {
             columns = settings.gridColumns,
             rows = settings.gridRows,
             folderName = getApplication<Application>().getString(R.string.drawer_new_folder),
+            notInAppsScreenFolders = ProfileTabs.notInAppsScreenFolders(graph.apps.apps.value.orEmpty()),
         )
     }
 
@@ -537,10 +541,10 @@ internal fun buildHomeModel(
     // apps: one saved in such a folder (before the tabs, or before the profile came) shows loose,
     // on the Work tab. Its key stays saved in the folder. Home's folders show every app.
     val drawerFolderIds = layout.drawerFolderIds
-    val tabs = ProfileTabs.shown(all)
+    val notInDrawerFolders = ProfileTabs.notInAppsScreenFolders(all)
     val folders = layout.folders.mapValues { (id, f) ->
         val shown = f.keys.mapNotNull { byKey[it] }
-        FolderUi(f, if (tabs && id in drawerFolderIds) shown.filterNot { it.isWork } else shown)
+        FolderUi(f, if (id in drawerFolderIds) shown.filterNot { it.key in notInDrawerFolders } else shown)
     }
     val drawerFolders = drawerFolderIds.mapNotNull { folders[it] }.filter { it.apps.isNotEmpty() }
     val inDrawerFolders = drawerFolders.flatMapTo(HashSet()) { f -> f.apps.map { it.key } }

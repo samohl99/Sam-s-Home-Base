@@ -464,6 +464,40 @@ class HomeViewModelTest {
         assertEquals(listOf(key(NOTES), key(CHROME), office), layout.folders.getValue(home).keys)
     }
 
+    /**
+     * An Apps screen folder that still holds a work app saved before the tabs shows only its
+     * personal apps, and dragging one of them inside the open folder puts it where it was let go:
+     * the places count the apps the folder shows, not the work app that shows on the Work tab.
+     */
+    @Test
+    fun appsScreenFolder_withAWorkAppSavedInIt_rearrangesTheAppsItShows() {
+        val work = workProfile()
+        shadowOf(launcherApps).addActivity(work, activity(OFFICE, user = work))
+        val vm = startedWith(CHROME, GMAIL, MAPS)
+        until("the work app in the model") { vm.model.value.apps.any { it.isWork } }
+        val office = vm.model.value.apps.single { it.isWork }.key
+        val google = layout.folders.values.single { it.name == "Google" }
+        val (p0, p1, p2) = google.keys
+        // As saved before the tabs: the work app second in the folder, out of the Apps screen's order.
+        graph.layout.update { l ->
+            l.copy(
+                folders = l.folders + (google.id to google.copy(keys = listOf(p0, office, p1, p2))),
+                drawerOrder = l.drawerOrder - office,
+            )
+        }
+        fun shown() = vm.model.value.folders.getValue(google.id).apps.map { it.key }
+        until("the folder without the work app") { shown() == listOf(p0, p1, p2) }
+
+        // p0 onto the 2nd place, then p1 onto the last.
+        assertEquals(MoveResult.MOVED, vm.moveItem(p0, ItemSource.InFolder(google.id), DropSpot.FolderPos(google.id, 1)))
+        until("p0 after p1") { shown() == listOf(p1, p0, p2) }
+        assertEquals(MoveResult.MOVED, vm.moveItem(p1, ItemSource.InFolder(google.id), DropSpot.FolderPos(google.id, 2)))
+        until("p1 last") { shown() == listOf(p0, p2, p1) }
+        // The work app stays saved in the folder, and loose on the Work tab.
+        assertEquals(listOf(office, p0, p2, p1), layout.folders.getValue(google.id).keys)
+        assertTrue(ProfileTabs.items(vm.model.value.drawer, work = true).any { it.id == office })
+    }
+
     private companion object {
         // A work profile (UserInfo's hidden flags).
         const val WORK_USER = 10

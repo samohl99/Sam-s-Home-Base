@@ -62,6 +62,14 @@ internal object ProfileTabs {
         folderId !in layout.drawerFolderIds || !shown(apps)
 
     /**
+     * Keys of [apps] (every app on the phone) that the Apps screen's folders don't show although
+     * they may be saved in one: the work apps while the tabs show (see [folderTakesWorkApps]).
+     * Home's folders show them.
+     */
+    fun notInAppsScreenFolders(apps: List<AppEntry>): Set<String> =
+        if (shown(apps)) apps.filter { it.isWork }.mapTo(HashSet()) { it.key } else emptySet()
+
+    /**
      * Whether "Select" in the menu of [app] at [source] starts selection mode on the Apps screen's
      * Work tab ([surface] is where it starts, see [Selection.workTab]). A work app on the Apps
      * screen's pages shows only on the Work tab; the Apps screen's folders are on the Personal tab.
