@@ -259,7 +259,7 @@ One row per test class.
 | `AccentColorsTest` | One accent colour per mode across Ajustes, menus, pickers and the Apps screen |
 | `WorkAppsPauseTest` | The Trabajo tab's **Pausar aplicaciones de trabajo** and **Reanudar** pause or resume the work profile, and a refusal doesn't crash Home |
 | `FolderPopupTest` | Open folders: launching, renaming, colours, adding and removing apps, paging |
-| `FolderReorderTest` | Rearranging an open folder by dragging: the other apps make room, the app lands where it's let go, a page turn stopped or let go halfway ends on a page with nothing moved by mistake, and with the layout locked an Apps screen folder's apps still change places while nothing goes on Home |
+| `FolderReorderTest` | Rearranging an open folder by dragging: the other apps make room, the app lands where it's let go, a page turn stopped or let go halfway ends on a page with nothing moved by mistake, and with the layout locked an Apps screen folder's apps still change places there and stay in it (off its panel the folder stays open, nothing on Home offers a place, and letting go says the layout is locked) |
 | `AppPickerSheetTest` | The app picker: grid, search, single pick and multi-select |
 | `AppPopupTest` | The long-press app menu: its options, buttons, shortcuts and Select |
 | `SelectionModeTest` | Select mode: check circles on the icons where they are, a tap ticks instead of opening, the bar with the count and actions, Back or Home to leave |

@@ -357,43 +357,76 @@ class FolderReorderTest {
     }
 
     @Test
-    fun lockedLayout_appDraggedOutOfAnAppsScreenFolder_goesNowhereOnHome_andItSaysSo() {
-        show(settings = HomeSettings(lockLayout = true))
-        openAppsScreenFolder()
-        pressAndHold(iconOf("C1"))
-        // Out of the panel (the folder and the Apps screen close) onto an empty cell of page 3.
-        val emptyCell = with(compose.density) {
-            val cellW = (384.dp - 24.dp) / 4
-            val cellH = (832.dp - 39.dp - 17.dp - 32.dp - 104.dp - 8.dp) / 6
-            Offset((12.dp + cellW * 3.5f).toPx(), (39.dp + 4.dp + cellH * 5.5f).toPx())
-        }
-        moveFinger(emptyCell)
-        assertNull(ui.folder)
-        assertEquals(Hover.Drop(DropSpot.Cell(3, 5)), ui.dnd.hover)
-        release()
-
-        assertEquals("Home screen layout is locked.", ShadowToast.getTextOfLatestToast())
-        assertNull(ui.dnd.session)
-        assertTrue(actions.moves.isEmpty())
-        assertEquals(listOf(DragMove(Fixtures.others[0].key, ItemSource.InFolder(appsScreenFolder.id), DropSpot.Cell(3, 5))), actions.attempts)
-        assertEquals(WidgetFixtures.layout(DragAndDropTest.Page3).gridItems, actions.layout.gridItems)
-        assertEquals(appsScreenFolder.keys, keys(appsScreenFolder.id))
-    }
-
-    @Test
-    fun lockedLayout_appFromAnAppsScreenFolder_overAFullDockSlot_saysItsLocked_notWhereElseToDropIt() {
+    fun lockedLayout_appDraggedOffAnAppsScreenFolder_staysInIt_andNothingOnHomeOffersAPlace() {
         show(settings = HomeSettings(lockLayout = true))
         val d2 = iconOf("D2")
         openAppsScreenFolder()
+        val c1 = boundsOf("C1")
         pressAndHold(iconOf("C1"))
+
+        // Off the panel, where page 3's empty cell is (unlocked, the folder and the Apps screen
+        // close there and the cell's outline shows): the folder and the Apps screen stay, and
+        // the only thing said is that the layout is locked.
+        moveFinger(emptyCellOfPage3())
+        assertNotNull(ui.dnd.session)
+        assertEquals(appsScreenFolder.id, ui.folder?.folderId)
+        assertTrue(ui.drawer.isVisible)
+        assertEquals(Hover.Refuse(R.string.dnd_layout_locked), ui.dnd.hover)
+        compose.onRoot().saveAs("folder_reorder_5_locked_off_the_panel")
+
+        // Nor does a full dock slot (it would say to find an empty one, which is refused too)...
         moveFinger(d2)
-        assertEquals(Hover.Refuse(R.string.dnd_dock_slot_taken), ui.dnd.hover)
+        assertEquals(Hover.Refuse(R.string.dnd_layout_locked), ui.dnd.hover)
+        // ... nor holding it at the screen's edge turn the home pages behind the Apps screen.
+        moveFinger(Offset(with(compose.density) { 384.dp.toPx() } - 4f, emptyCellOfPage3().y))
+        compose.mainClock.advanceTimeBy(DragController.EDGE_HOLD_MILLIS * 3)
+        compose.waitForIdle()
+        assertEquals(HomePages.WIDGET_PAGE, pagerState.currentPage)
+        assertEquals(Hover.Refuse(R.string.dnd_layout_locked), ui.dnd.hover)
+        moveFinger(d2)
         release()
 
+        // Let go off the panel: the lock is named once and the app flies back to its own cell.
         assertEquals("Home screen layout is locked.", ShadowToast.getTextOfLatestToast())
         assertEquals(1, ShadowToast.shownToastCount())
+        assertNull(ui.dnd.session)
         assertTrue(actions.attempts.isEmpty())
+        assertEquals(appsScreenFolder.id, ui.folder?.folderId)
+        assertTrue(ui.drawer.isVisible)
+        assertSamePlace(c1, boundsOf("C1"))
+        assertEquals(appsScreenFolder.keys, keys(appsScreenFolder.id))
+        assertEquals(WidgetFixtures.layout(DragAndDropTest.Page3).gridItems, actions.layout.gridItems)
         assertEquals(Fixtures.dockApps.map(AppEntry::key), actions.layout.dock)
+    }
+
+    @Test
+    fun lockedLayout_appsScreenFolder_appTakenOffThePanelAndBack_stillChangesPlaces() {
+        show(settings = HomeSettings(lockLayout = true))
+        openAppsScreenFolder()
+        val c4 = boundsOf("C4")
+        pressAndHold(iconOf("C1"))
+        moveFinger(emptyCellOfPage3())
+        assertEquals(Hover.Refuse(R.string.dnd_layout_locked), ui.dnd.hover)
+
+        // Back over the panel: the folder's apps make room again and letting go puts it there.
+        moveFinger(iconOf("C4"))
+        assertEquals(Hover.Drop(DropSpot.FolderPos(appsScreenFolder.id, 3)), ui.dnd.hover)
+        release()
+
+        assertEquals(listOf("C2", "C3", "C4", "C1", "C5"), labels(appsScreenFolder.id))
+        assertEquals(listOf(DragMove(Fixtures.others[0].key, ItemSource.InFolder(appsScreenFolder.id), DropSpot.FolderPos(appsScreenFolder.id, 3))), actions.attempts)
+        assertEquals(appsScreenFolder.id, ui.folder?.folderId)
+        assertTrue(ui.drawer.isVisible)
+        assertSamePlace(c4, boundsOf("C1"))
+        assertEquals(0, ShadowToast.shownToastCount())
+        assertEquals(WidgetFixtures.layout(DragAndDropTest.Page3).gridItems, actions.layout.gridItems)
+    }
+
+    /** The middle of page 3's empty cell in its last row and column (root px), below an open folder's panel. */
+    private fun emptyCellOfPage3(): Offset = with(compose.density) {
+        val cellW = (384.dp - 24.dp) / 4
+        val cellH = (832.dp - 39.dp - 17.dp - 32.dp - 104.dp - 8.dp) / 6
+        Offset((12.dp + cellW * 3.5f).toPx(), (39.dp + 4.dp + cellH * 5.5f).toPx())
     }
 
     // ---- A folder of 20 apps: two pages of cells ----

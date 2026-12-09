@@ -176,8 +176,8 @@ class DragController internal constructor(private val ui: HomeUiState) {
      * picks it up. [sourcePage] is the home page it's on, [returnTo] where it flies back to.
      * Does nothing when no home screen is showing or in selection mode; while the home screen
      * layout is locked, moving only says so. The lock is the home screen's: the apps in one of the
-     * Apps screen's folders still change places there, as the Apps screen's own apps do (and
-     * nothing outside the folder takes them then, see [drop]).
+     * Apps screen's folders still change places there, as the Apps screen's own apps do, and stay
+     * in their folder ([keptInFolder]).
      */
     fun arm(item: DragItem, source: ItemSource, bounds: Rect, sourcePage: Int? = null, returnTo: Rect = bounds) {
         if (!isBound || session != null || ui.selection != null) return
@@ -314,8 +314,9 @@ class DragController internal constructor(private val ui: HomeUiState) {
     private fun moveTo(p: Offset) {
         pointer = p
         val s = session ?: return
-        // Leaving an open folder closes it (and the Apps screen behind one of its folders).
-        if (ui.folder != null && s.source is ItemSource.InFolder) {
+        // Leaving an open folder closes it (and the Apps screen behind one of its folders), unless
+        // the app can't go anywhere else.
+        if (ui.folder != null && s.source is ItemSource.InFolder && !keptInFolder(s)) {
             val panel = targets.firstOrNull { it is FolderPanelTarget }?.bounds()
             if (panel == null || !panel.contains(p)) {
                 ui.folder = null
@@ -330,9 +331,11 @@ class DragController internal constructor(private val ui: HomeUiState) {
         val s = session ?: return
         val pager = pager
         val page = if (pager == null || pager.isScrollInProgress) null else pager.currentPage
+        val kept = keptInFolder(s)
         var found: Hover? = null
         var by: DropTarget? = null
         for (t in targets.sortedByDescending { it.priority }) {
+            if (kept && t !is FolderPanelTarget) continue
             if (t.page != null && t.page != page) continue
             if (t.bounds()?.contains(p) != true) continue
             val h = t.hoverAt(p, s) ?: continue
@@ -340,10 +343,22 @@ class DragController internal constructor(private val ui: HomeUiState) {
             by = t
             break
         }
+        // Off its folder's panel it goes nowhere, and letting go there says why.
+        if (kept && found == null) found = Hover.Refuse(R.string.dnd_layout_locked)
         if (by is BarTarget && hoverTarget !== by) haptics?.performHapticFeedback(HapticFeedbackType.SegmentTick)
         hover = found
         hoverTarget = by
     }
+
+    /**
+     * While the home screen layout is locked, an app from one of the Apps screen's folders (the
+     * only thing picked up then, see [arm]) only changes places in that folder: leaving the panel
+     * doesn't close it nor the Apps screen, and nothing on the home screen (a ring's gap, a cell's
+     * outline, a dock slot) offers it a place it would refuse. Let go off the panel, it flies back
+     * to its own cell ([goBack]) and the lock is named.
+     */
+    private fun keptInFolder(s: DragSession): Boolean =
+        model.settings.lockLayout && s.isCopy && s.source is ItemSource.InFolder
 
     /** The drop targets moved under the finger (the home pages shrank or grew): what's under it now. */
     internal fun targetsMoved() {
@@ -420,16 +435,14 @@ class DragController internal constructor(private val ui: HomeUiState) {
                     goBack()
                 }
                 MoveResult.REFUSED -> {
-                    // While the home screen layout is locked only an app from one of the Apps
-                    // screen's folders is picked up (see arm): it can't go on the home screen.
+                    // While the home screen layout is locked nothing goes on it (the drag stays in
+                    // an Apps screen folder then, see keptInFolder: this is only a safety net).
                     if (model.settings.lockLayout && h.spot !is DropSpot.FolderPos) toast(R.string.dnd_layout_locked)
                     goBack()
                 }
             }
             is Hover.Refuse -> {
-                // Locked, nothing on the home screen takes it, whatever this spot would say.
-                val message = if (model.settings.lockLayout && h.message != null) R.string.dnd_layout_locked else h.message
-                message?.let(toast)
+                h.message?.let(toast)
                 goBack()
             }
             Hover.Uninstall -> {
