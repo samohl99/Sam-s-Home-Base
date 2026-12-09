@@ -30,6 +30,7 @@ import com.homebase.launcher.ui.HomeModel
 import com.homebase.launcher.ui.ItemSource
 import com.homebase.launcher.ui.dnd.DropSpot
 import com.homebase.launcher.ui.dnd.MoveResult
+import com.homebase.launcher.ui.drawer.ProfileTabs
 import java.io.File
 import org.robolectric.RuntimeEnvironment
 
@@ -104,13 +105,15 @@ object Fixtures {
     /**
      * What layout edits need besides the saved layout, as HomeViewModel.editContext builds it: the
      * apps that show are [apps] (the installed ones) less [settings]' hidden apps, the grid pages'
-     * size, and the name of a folder made by dropping an app onto another.
+     * size, the name of a folder made by dropping an app onto another, and the apps the Apps
+     * screen's folders don't show (the work apps, with the Personal and Work tabs).
      */
     fun editContext(settings: HomeSettings, apps: List<AppEntry> = allApps): LayoutMoves.Context = LayoutMoves.Context(
         shown = apps.mapNotNullTo(HashSet()) { app -> app.key.takeIf { it !in settings.hiddenApps } },
         columns = settings.gridColumns,
         rows = settings.gridRows,
         folderName = RuntimeEnvironment.getApplication().getString(R.string.drawer_new_folder),
+        notInAppsScreenFolders = ProfileTabs.notInAppsScreenFolders(apps),
     )
 
     /**

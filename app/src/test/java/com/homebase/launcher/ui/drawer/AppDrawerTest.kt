@@ -13,12 +13,16 @@ import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.pager.rememberPagerState
+import androidx.compose.runtime.MutableState
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Rect
 import androidx.compose.ui.test.assertIsDisplayed
+import androidx.compose.ui.test.assertIsEnabled
+import androidx.compose.ui.test.assertIsNotEnabled
 import androidx.compose.ui.test.assertIsNotDisplayed
 import androidx.compose.ui.test.assertIsNotSelected
 import androidx.compose.ui.test.assertIsSelected
@@ -567,8 +571,12 @@ class AppDrawerTest {
         compose.onNodeWithText("Pause work apps").assertDoesNotExist()
     }
 
+    /**
+     * Each tab has its own pages; the search looks through both tabs' apps (as before the tabs, and
+     * as Launcher3's does), the chosen tab's first among equally good matches.
+     */
     @Test
-    fun workApps_haveTheirOwnTab_withItsOwnPagesAndSearch() {
+    fun workApps_haveTheirOwnTab_withItsOwnPages_andTheSearchFindsBoth() {
         showDrawer(modelWith(Fixtures.allApps + workApps()))
         compose.onRoot().saveAs("drawer_10_personal_tab")
         compose.onNodeWithText("Personal").assertIsSelected()
@@ -590,20 +598,60 @@ class AppDrawerTest {
         compose.onNodeWithContentDescription("Tools").assertDoesNotExist()
         compose.onNodeWithContentDescription("Page 1 of 2").assertDoesNotExist()
 
-        // Each tab searches its own apps: "1" is in A1, B1, C1... and W1.
+        // The search finds both tabs' apps: "1" is in W1 and in A1, B1, C1... The Work tab's come
+        // first, so the keyboard's search key opens W1.
         compose.onNodeWithText("Search").performClick()
         compose.onNode(hasSetTextAction()).performTextInput("1")
         compose.waitForIdle()
         compose.onRoot().saveAs("drawer_12_work_tab_search")
         compose.onNodeWithContentDescription("W1").assertIsDisplayed()
-        compose.onNodeWithContentDescription("A1").assertDoesNotExist()
+        compose.onNodeWithContentDescription("A1").assertIsDisplayed()
+        compose.onNodeWithText("No results found").assertDoesNotExist()
+        compose.onNode(hasSetTextAction()).performImeAction()
+        compose.waitForIdle()
+        assertEquals(listOf("W1"), actions.launched)
+
+        // Switching tabs mid-search keeps the query; now the Personal tab's apps come first.
         compose.onNodeWithText("Personal").performClick()
         compose.waitForIdle()
         compose.onNodeWithContentDescription("A1").assertIsDisplayed()
-        compose.onNodeWithContentDescription("W1").assertDoesNotExist()
         compose.onNode(hasSetTextAction()).performImeAction()
         compose.waitForIdle()
-        assertEquals(listOf("A1"), actions.launched)
+        assertEquals(listOf("W1", "A1"), actions.launched)
+
+        // A work-only app is found from the Personal tab (where the Apps screen opens).
+        compose.onNodeWithContentDescription("Clear").performClick()
+        compose.onNode(hasSetTextAction()).performTextInput("w2")
+        compose.waitForIdle()
+        compose.onRoot().saveAs("drawer_14_personal_tab_finds_work_app")
+        compose.onNodeWithText("Personal").assertIsSelected()
+        compose.onNodeWithContentDescription("W2").assertIsDisplayed()
+        compose.onNodeWithText("No results found").assertDoesNotExist()
+        compose.onNode(hasSetTextAction()).performImeAction()
+        compose.waitForIdle()
+        assertEquals(listOf("W1", "A1", "W2"), actions.launched)
+    }
+
+    /** The same app in both profiles: the chosen tab's copy is found first. */
+    @Test
+    fun search_putsTheChosenTabsCopyFirst() {
+        val personal = Fixtures.ringA[2]
+        val work = personal.copy(key = "A2#10", isWork = true)
+        showDrawer(modelWith(Fixtures.allApps + work))
+        val index = AppSearch.index(listOf(personal, work), emptySet())
+        // Both copies match the same way; the search keeps the index's order among them.
+        assertEquals(listOf(personal, work), AppSearch.search(index, "a3"))
+
+        compose.onNodeWithText("Search").performClick()
+        compose.onNode(hasSetTextAction()).performTextInput("a3")
+        compose.waitForIdle()
+        compose.onNode(hasSetTextAction()).performImeAction()
+        compose.waitForIdle()
+        compose.onNodeWithText("Work").performClick()
+        compose.waitForIdle()
+        compose.onNode(hasSetTextAction()).performImeAction()
+        compose.waitForIdle()
+        assertEquals(listOf(personal.key, work.key), actions.launchedKeys)
     }
 
     @Test
@@ -627,6 +675,72 @@ class AppDrawerTest {
         compose.onNodeWithText("Resume").performClick()
         compose.waitForIdle()
         assertEquals(listOf("workAppsPaused:${Fixtures.ringA[0].user}:false"), actions.calls)
+    }
+
+    /** The Apps screen over [model], which the test changes as the system would. */
+    private fun showDrawerOver(model: MutableState<HomeModel>) {
+        compose.setContent {
+            scope = rememberCoroutineScope()
+            state = remember { AppsScreenState() }
+            Box(Modifier.fillMaxSize().background(Fixtures.Wallpaper)) {
+                AppsScreen(model.value, ui, actions, Insets, Modifier.fillMaxSize(), state)
+            }
+        }
+        compose.runOnUiThread { ui.drawer.open(scope) }
+        compose.waitForIdle()
+    }
+
+    /**
+     * After a tap, "Pause work apps" waits (dimmed, taps do nothing) while the system pauses the
+     * work profile and the app list follows; then it reads "Resume" and works again.
+     */
+    @Test
+    fun workAppsButton_waitsForTheWorkApps_afterATap() {
+        val model = mutableStateOf(modelWith(Fixtures.allApps + workApps()))
+        showDrawerOver(model)
+        compose.onNodeWithText("Work").performClick()
+        compose.waitForIdle()
+        compose.onNodeWithText("Pause work apps").assertIsEnabled().performClick()
+        compose.waitForIdle()
+        compose.onRoot().saveAs("drawer_15_work_apps_pausing")
+        compose.onNodeWithText("Pause work apps").assertIsNotEnabled().performClick()
+        compose.waitForIdle()
+        assertEquals(listOf("workAppsPaused:${Fixtures.ringA[0].user}:true"), actions.calls)
+
+        // The profile is paused: the list says so a moment later.
+        compose.runOnUiThread { model.value = modelWith(Fixtures.allApps + workApps(paused = true)) }
+        compose.waitForIdle()
+        compose.onNodeWithText("Pause work apps").assertDoesNotExist()
+        compose.onNodeWithText("Resume").assertIsEnabled().performClick()
+        compose.waitForIdle()
+        assertEquals(
+            listOf("workAppsPaused:${Fixtures.ringA[0].user}:true", "workAppsPaused:${Fixtures.ringA[0].user}:false"),
+            actions.calls,
+        )
+        compose.onNodeWithText("Resume").assertIsNotEnabled()
+    }
+
+    /**
+     * When the work apps don't get there (resuming was cancelled at the work profile's lock, or the
+     * system refused), the button works again after a few seconds, still saying what it did.
+     */
+    @Test
+    fun workAppsButton_worksAgain_whenTheSystemDoesNothing() {
+        val model = mutableStateOf(modelWith(Fixtures.allApps + workApps(paused = true)))
+        showDrawerOver(model)
+        compose.onNodeWithText("Work").performClick()
+        compose.waitForIdle()
+        compose.onNodeWithText("Resume").performClick()
+        compose.waitForIdle()
+        compose.onNodeWithText("Resume").assertIsNotEnabled()
+
+        compose.mainClock.advanceTimeBy(WorkRequestMillis - 500)
+        compose.onNodeWithText("Resume").assertIsNotEnabled()
+        compose.mainClock.advanceTimeBy(1_000)
+        compose.waitForIdle()
+        compose.onNodeWithText("Resume").assertIsEnabled().performClick()
+        compose.waitForIdle()
+        assertEquals(List(2) { "workAppsPaused:${Fixtures.ringA[0].user}:false" }, actions.calls)
     }
 
     /** Long press, then move: drag [from] to [to] and let go there. */
@@ -676,9 +790,13 @@ class AppDrawerTest {
         /** Where each launched app opened from, in order. */
         val launchBounds = mutableListOf<Rect>()
 
+        /** The keys of the launched apps, in order (two profiles' copies of an app share a name). */
+        val launchedKeys = mutableListOf<String>()
+
         override fun launch(app: AppEntry, bounds: Rect) {
             super.launch(app, bounds)
             launchBounds += bounds
+            launchedKeys += app.key
         }
         override fun setWorkAppsPaused(user: UserHandle, paused: Boolean) {
             calls += "workAppsPaused:$user:$paused"

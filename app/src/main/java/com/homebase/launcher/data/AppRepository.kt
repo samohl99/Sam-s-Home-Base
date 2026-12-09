@@ -5,6 +5,7 @@ import android.content.ComponentCallbacks
 import android.content.Context
 import android.content.Intent
 import android.content.IntentFilter
+import android.content.pm.ActivityInfo
 import android.content.pm.ApplicationInfo
 import android.content.pm.LauncherActivityInfo
 import android.content.pm.LauncherApps
@@ -427,10 +428,38 @@ class AppRepository(
 
         /**
          * Configuration.diff's bit for a change of the resources' asset paths (ActivityInfo's
-         * hidden CONFIG_ASSETS_PATHS): resource overlays such as an icon theme or icon shape
-         * were applied, so the system's app icons may look different.
+         * CONFIG_ASSETS_PATHS, hidden in older SDKs): resource overlays such as an icon theme or
+         * icon shape were applied, so the system's app icons may look different.
          */
         private const val CONFIG_ASSETS_PATHS = 0x80000000.toInt()
+
+        /**
+         * Configuration.diff's bits taken to leave app icons and names as they are: the screen's
+         * orientation, size and layout, keyboards and other input, dark mode (as before; an app
+         * with its own dark icon is rare), text size and weight, colour mode, the SIM's country
+         * and network, layout direction, grammatical gender, and the window's own configuration
+         * (a hidden bit set at every rotation or window change).
+         */
+        private const val ICON_NEUTRAL_CHANGES =
+            ActivityInfo.CONFIG_ORIENTATION or ActivityInfo.CONFIG_SCREEN_SIZE or
+                ActivityInfo.CONFIG_SMALLEST_SCREEN_SIZE or ActivityInfo.CONFIG_SCREEN_LAYOUT or
+                ActivityInfo.CONFIG_KEYBOARD or ActivityInfo.CONFIG_KEYBOARD_HIDDEN or
+                ActivityInfo.CONFIG_NAVIGATION or ActivityInfo.CONFIG_TOUCHSCREEN or
+                ActivityInfo.CONFIG_UI_MODE or ActivityInfo.CONFIG_FONT_SCALE or
+                ActivityInfo.CONFIG_FONT_WEIGHT_ADJUSTMENT or ActivityInfo.CONFIG_COLOR_MODE or
+                ActivityInfo.CONFIG_MCC or ActivityInfo.CONFIG_MNC or ActivityInfo.CONFIG_LAYOUT_DIRECTION or
+                // CONFIG_GRAMMATICAL_GENDER (API 34) and the hidden CONFIG_WINDOW_CONFIGURATION.
+                0x8000 or 0x20000000
+
+        /**
+         * Whether a configuration change ([diff]: Configuration.diff's bits) may have changed the
+         * app icons or names, so every icon is decoded again: anything but [ICON_NEUTRAL_CHANGES].
+         * A new language or density does, and so do an icon theme or icon shape applied as
+         * resource overlays (CONFIG_ASSETS_PATHS). Galaxy Themes may tell of a new theme some
+         * other way (a bit of Samsung's own): any bit not known to be harmless reloads too. A
+         * reload that finds nothing changed keeps every bitmap and the app list as they were.
+         */
+        fun needsIconReload(diff: Int): Boolean = diff and ICON_NEUTRAL_CHANGES.inv() != 0
 
         /** Whether [action] (of [profileFilter]'s broadcasts) says a profile was removed for good ([AppRemoval.ProfileGone]). */
         fun isProfileRemoved(action: String?): Boolean =
@@ -439,10 +468,14 @@ class AppRepository(
 
         /**
          * App names (and their A-Z order) follow the language; icon bitmaps are made for one
-         * density, and an icon theme (resource overlays) changes the icons themselves.
+         * density, and an icon theme (resource overlays) changes the icons themselves. Any other
+         * change that isn't known to leave icons alone reloads them too ([needsIconReload]).
          */
-        fun needsReload(loaded: Configuration, now: Configuration): Boolean =
-            loaded.locales != now.locales || loaded.densityDpi != now.densityDpi || loaded.diff(now) and CONFIG_ASSETS_PATHS != 0
+        fun needsReload(loaded: Configuration, now: Configuration): Boolean {
+            val diff = loaded.diff(now)
+            return loaded.locales != now.locales || loaded.densityDpi != now.densityDpi ||
+                diff and CONFIG_ASSETS_PATHS != 0 || needsIconReload(diff)
+        }
 
         fun profileFilter(): IntentFilter = IntentFilter().apply {
             addAction(Intent.ACTION_MANAGED_PROFILE_ADDED)

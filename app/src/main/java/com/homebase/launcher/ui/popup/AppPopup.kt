@@ -84,6 +84,7 @@ import com.homebase.launcher.ui.SelectSurface
 import com.homebase.launcher.ui.SheetRequest
 import com.homebase.launcher.ui.WidgetTarget
 import com.homebase.launcher.ui.components.ShortcutIconImage
+import com.homebase.launcher.ui.drawer.ProfileTabs
 import kotlin.math.roundToInt
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.first
@@ -255,7 +256,10 @@ private fun AppPopupContent(
             PopupOption.ADD_TO_HOME -> if (actions.gridAdd(app.key) == null) Toast.makeText(context, noSpace, Toast.LENGTH_SHORT).show()
             PopupOption.UNINSTALL -> actions.uninstall(app)
             // In place, like One UI: the icons where they are get check circles.
-            PopupOption.SELECT -> ui.startSelection(selectionSurfaceOf(source, model), app.key, source, request.anchor)
+            PopupOption.SELECT -> {
+                val surface = selectionSurfaceOf(source, model)
+                ui.startSelection(surface, app.key, source, request.anchor, workTab = ProfileTabs.startsOnWorkTab(surface, source, app))
+            }
         }
     }
 

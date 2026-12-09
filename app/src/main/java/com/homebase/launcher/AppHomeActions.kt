@@ -5,6 +5,7 @@ import android.content.Context
 import android.os.UserHandle
 import android.view.View
 import androidx.compose.ui.geometry.Rect
+import androidx.lifecycle.viewModelScope
 import com.homebase.launcher.data.AppEntry
 import com.homebase.launcher.data.DrawerSort
 import com.homebase.launcher.data.PinnedShortcut
@@ -13,12 +14,17 @@ import com.homebase.launcher.ui.ItemSource
 import com.homebase.launcher.ui.WidgetTarget
 import com.homebase.launcher.widgets.WidgetHostManager
 import com.homebase.launcher.widgets.findActivity
+import kotlinx.coroutines.CoroutineDispatcher
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.launch
 
 /** The app's [HomeActions]: layout changes go to [HomeViewModel], the rest to the system. */
 class AppHomeActions(
     private val viewModel: HomeViewModel,
     private val context: Context,
     private val view: View,
+    /** Where system calls that may take long run (pausing work apps); tests run them when they choose. */
+    private val background: CoroutineDispatcher = Dispatchers.IO,
 ) : HomeActions {
 
     // ---- Apps ----
@@ -130,7 +136,9 @@ class AppHomeActions(
     override fun drawerSearchStore(query: String) =
         com.homebase.launcher.ui.drawer.DrawerIntents.searchStore(context, query)
     override fun setWorkAppsPaused(user: UserHandle, paused: Boolean) {
-        SystemActions.setWorkAppsPaused(context, user, paused)
+        // The system stops or starts the work profile before this call returns: never on the main
+        // thread (Launcher3 asks on a helper thread too). The Apps screen follows the broadcasts.
+        viewModel.viewModelScope.launch(background) { SystemActions.setWorkAppsPaused(context, user, paused) }
     }
 
     // ---- Drag and drop (owned by ui/dnd) ----

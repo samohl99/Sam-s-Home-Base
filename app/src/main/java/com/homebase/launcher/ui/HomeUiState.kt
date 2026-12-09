@@ -80,10 +80,16 @@ data class SelectedItem(val key: String, val source: ItemSource)
  * (and in a folder opened there) get check circles where they are, a tap ticks or unticks one
  * instead of opening it, and the selection bar at the top acts on the ticked ones. [first] (the
  * app whose menu it was) starts ticked; [anchor] is its icon's bounds in window coordinates, where
- * a folder made from the selection opens from.
+ * a folder made from the selection opens from. [workTab]: it started on the Apps screen's Work
+ * tab, where it stays (the tabs can't be switched while selecting), whatever is ticked meanwhile.
  */
 @Stable
-class Selection(val surface: SelectSurface, first: SelectedItem, val anchor: Rect = Rect.Zero) {
+class Selection(
+    val surface: SelectSurface,
+    first: SelectedItem,
+    val anchor: Rect = Rect.Zero,
+    val workTab: Boolean = false,
+) {
     private val picked = mutableStateListOf(first)
 
     /** The ticked apps, in the order they were ticked. */
@@ -146,12 +152,12 @@ class HomeUiState {
     var selection by mutableStateOf<Selection?>(null)
 
     /**
-     * Starts selection mode on [surface] with [key] at [source] ticked (see [Selection]). Edit mode
-     * ends: selecting happens on the full-size pages.
+     * Starts selection mode on [surface] with [key] at [source] ticked (see [Selection]), on the
+     * Apps screen's Work tab when [workTab]. Edit mode ends: selecting happens on the full-size pages.
      */
-    fun startSelection(surface: SelectSurface, key: String, source: ItemSource, anchor: Rect = Rect.Zero) {
+    fun startSelection(surface: SelectSurface, key: String, source: ItemSource, anchor: Rect = Rect.Zero, workTab: Boolean = false) {
         editMode = false
-        selection = Selection(surface, SelectedItem(key, source), anchor)
+        selection = Selection(surface, SelectedItem(key, source), anchor, workTab)
     }
 
     /** A menu, folder or sheet is open. */

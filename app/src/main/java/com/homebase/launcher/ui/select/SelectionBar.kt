@@ -93,9 +93,12 @@ fun selectionActions(surface: SelectSurface, model: HomeModel, workTab: Boolean 
     SelectSurface.APPS -> listOfNotNull(SelectAction.CREATE_FOLDER.takeUnless { workTab }, SelectAction.ADD_TO_HOME)
 }
 
-/** The bar's buttons for [selection], on its surface and, on the Apps screen, its tab. */
+/**
+ * The bar's buttons for [selection], on its surface and, on the Apps screen, the tab it started on
+ * ([Selection.workTab]): the same however many apps are ticked, none included.
+ */
 fun selectionActions(selection: Selection, model: HomeModel): List<SelectAction> =
-    selectionActions(selection.surface, model, workTab = ProfileTabs.selectingWorkTab(selection, model))
+    selectionActions(selection.surface, model, workTab = selection.workTab)
 
 /** Whether [action] can act on [selection] now: a folder needs two different apps, the others one. */
 fun SelectAction.isEnabled(selection: Selection): Boolean = when (this) {

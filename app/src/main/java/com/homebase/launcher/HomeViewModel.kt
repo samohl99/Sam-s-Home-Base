@@ -27,6 +27,7 @@ import com.homebase.launcher.ui.HomeModel
 import com.homebase.launcher.ui.ItemSource
 import com.homebase.launcher.ui.dnd.DropSpot
 import com.homebase.launcher.ui.dnd.MoveResult
+import com.homebase.launcher.ui.drawer.ProfileTabs
 import java.text.Collator
 import kotlinx.coroutines.CoroutineDispatcher
 import kotlinx.coroutines.CoroutineScope
@@ -162,7 +163,10 @@ class HomeViewModel(application: Application) : AndroidViewModel(application) {
         return graph.apps.apps.value.orEmpty().mapNotNullTo(HashSet()) { app -> app.key.takeIf { it !in hidden } }
     }
 
-    /** What layout edits need besides the saved layout: the apps that show, the grid pages' size. */
+    /**
+     * What layout edits need besides the saved layout: the apps that show (and those the Apps
+     * screen's folders don't, as [buildHomeModel] works it out), the grid pages' size.
+     */
     private fun editContext(): LayoutMoves.Context {
         val settings = settingsStore.state.value
         return LayoutMoves.Context(
@@ -170,6 +174,7 @@ class HomeViewModel(application: Application) : AndroidViewModel(application) {
             columns = settings.gridColumns,
             rows = settings.gridRows,
             folderName = getApplication<Application>().getString(R.string.drawer_new_folder),
+            notInAppsScreenFolders = ProfileTabs.notInAppsScreenFolders(graph.apps.apps.value.orEmpty()),
         )
     }
 
@@ -288,7 +293,22 @@ class HomeViewModel(application: Application) : AndroidViewModel(application) {
 
     fun folderSetColor(folderId: String, color: Int) = layoutStore.update { LayoutOps.folderSetColor(it, folderId, color) }
 
-    fun folderAdd(folderId: String, keys: List<String>) = layoutStore.update { LayoutOps.folderAdd(it, folderId, keys) }
+    /**
+     * [keys] added to folder [folderId] (see [LayoutOps.folderAdd]), less the work apps when it's
+     * one of the Apps screen's folders, which are on its Personal tab ([ProfileTabs.folderTakesWorkApps]).
+     */
+    fun folderAdd(folderId: String, keys: List<String>) {
+        val apps = model.value.apps
+        layoutStore.update { l ->
+            val adding = if (ProfileTabs.folderTakesWorkApps(l, apps, folderId)) {
+                keys
+            } else {
+                val work = apps.filter { it.isWork }.mapTo(HashSet()) { it.key }
+                keys.filter { it !in work }
+            }
+            if (adding.isEmpty()) l else LayoutOps.folderAdd(l, folderId, adding)
+        }
+    }
 
     fun folderRemove(folderId: String, key: String) = layoutStore.update { LayoutOps.folderRemove(it, folderId, key) }
 
@@ -523,8 +543,16 @@ internal fun buildHomeModel(
         )
     }
 
-    val folders = layout.folders.mapValues { (_, f) -> FolderUi(f, f.keys.mapNotNull { byKey[it] }) }
-    val drawerFolders = layout.drawerFolderIds.mapNotNull { folders[it] }.filter { it.apps.isNotEmpty() }
+    // With Personal and Work tabs, the Apps screen's folders (on the Personal tab) show no work
+    // apps: one saved in such a folder (before the tabs, or before the profile came) shows loose,
+    // on the Work tab. Its key stays saved in the folder. Home's folders show every app.
+    val drawerFolderIds = layout.drawerFolderIds
+    val notInDrawerFolders = ProfileTabs.notInAppsScreenFolders(all)
+    val folders = layout.folders.mapValues { (id, f) ->
+        val shown = f.keys.mapNotNull { byKey[it] }
+        FolderUi(f, if (id in drawerFolderIds) shown.filterNot { it.key in notInDrawerFolders } else shown)
+    }
+    val drawerFolders = drawerFolderIds.mapNotNull { folders[it] }.filter { it.apps.isNotEmpty() }
     val inDrawerFolders = drawerFolders.flatMapTo(HashSet()) { f -> f.apps.map { it.key } }
     val looseApps = visible.filter { it.key !in inDrawerFolders }
 
@@ -538,7 +566,7 @@ internal fun buildHomeModel(
             val loose = looseApps.associateBy { it.key }
             val placed = layout.drawerOrder.mapNotNull { ref ->
                 if (Refs.isFolder(ref)) {
-                    folders[ref]?.takeIf { it.apps.isNotEmpty() && ref in layout.drawerFolderIds }?.let { DrawerItem.FolderItem(it) }
+                    folders[ref]?.takeIf { it.apps.isNotEmpty() && ref in drawerFolderIds }?.let { DrawerItem.FolderItem(it) }
                 } else {
                     loose[ref]?.let { DrawerItem.App(it) }
                 }

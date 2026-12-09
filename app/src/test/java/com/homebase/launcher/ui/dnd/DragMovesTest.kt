@@ -286,6 +286,37 @@ class DragMovesTest {
     }
 
     @Test
+    fun inAnAppsScreenFolder_aWorkAppItDoesNotShow_keepsItsPlace_whileAHomeFolderCountsIt() {
+        // With Personal and Work tabs, work app "w" saved (before the tabs) in the Apps screen's
+        // folder shows loose on the Work tab, not in the folder: the panel shows t0, t1, t2, and
+        // a place counts those. A Home folder shows "w" too, so there it counts.
+        val tabs = ctx.copy(shown = ctx.shown + listOf("w", "t2"), notInAppsScreenFolders = setOf("w"))
+        layout.update { l ->
+            l.copy(
+                folders = l.folders +
+                    (drawerFolder.id to drawerFolder.copy(keys = listOf("t0", "w", "t1", "t2"))) +
+                    (homeFolder.id to homeFolder.copy(keys = listOf("f0", "w", "f1", "f2"))),
+            )
+        }
+        fun keys(folder: Folder) = layout.state.value.folders.getValue(folder.id).keys
+
+        // t0 onto the 2nd place: after t1 (it was snapping back, before "w").
+        assertEquals(MoveResult.MOVED, moves.move("t0", ItemSource.InFolder(drawerFolder.id), DropSpot.FolderPos(drawerFolder.id, 1), tabs))
+        assertEquals(listOf("w", "t1", "t0", "t2"), keys(drawerFolder))
+        // t1 onto the last place: after t2 (not one place short of it).
+        assertEquals(MoveResult.MOVED, moves.move("t1", ItemSource.InFolder(drawerFolder.id), DropSpot.FolderPos(drawerFolder.id, 2), tabs))
+        assertEquals(listOf("w", "t0", "t2", "t1"), keys(drawerFolder))
+
+        // In the Home folder the panel shows f0, w, f1, f2: f0 onto the 2nd place goes after w.
+        assertEquals(MoveResult.MOVED, moves.move("f0", ItemSource.InFolder(homeFolder.id), DropSpot.FolderPos(homeFolder.id, 1), tabs))
+        assertEquals(listOf("w", "f0", "f1", "f2"), keys(homeFolder))
+
+        // Without the tabs (no work profile) the Apps screen's folder shows "w" and counts it.
+        assertEquals(MoveResult.MOVED, moves.move("t2", ItemSource.InFolder(drawerFolder.id), DropSpot.FolderPos(drawerFolder.id, 0), ctx.copy(shown = tabs.shown)))
+        assertEquals(listOf("t2", "w", "t0", "t1"), keys(drawerFolder))
+    }
+
+    @Test
     fun anItemThatIsNotWhereItWasSaid_isRefused() {
         val before = reload()
         assertEquals(MoveResult.REFUSED, move("a1", ItemSource.Dock(0), DropSpot.Ring(ring0.id, 0)))
