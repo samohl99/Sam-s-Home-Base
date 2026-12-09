@@ -1,14 +1,13 @@
 package com.homebase.launcher.data
 
 import android.content.Context
+import android.content.SharedPreferences
 import android.util.Log
 import androidx.compose.runtime.Immutable
-import androidx.core.content.edit
 import java.util.UUID
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
-import kotlinx.coroutines.flow.update
 import org.json.JSONArray
 import org.json.JSONException
 import org.json.JSONObject
@@ -147,7 +146,10 @@ object GridMath {
             items.none { it.id != ignoreId && it.overlaps(x, y, spanX, spanY) }
 }
 
-/** Saves [HomeLayout] as JSON in SharedPreferences. */
+/**
+ * Saves [HomeLayout] as JSON in SharedPreferences. Changes show in [state] at once; the disk
+ * writes run on [StoreWriter]'s thread, in the order of the changes.
+ */
 class LayoutStore(context: Context) {
 
     private val prefs = context.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
@@ -155,31 +157,45 @@ class LayoutStore(context: Context) {
     private val _state = MutableStateFlow(load())
     val state: StateFlow<HomeLayout> = _state.asStateFlow()
 
-    fun update(transform: (HomeLayout) -> HomeLayout) {
-        var changed: HomeLayout? = null
-        _state.update { old -> transform(old).also { changed = if (it != old) it else null } }
-        changed?.let { save(it) }
-    }
+    /** Keeps the order of [state]'s changes and of their writes the same, from any thread. */
+    private val lock = Any()
 
-    private fun save(layout: HomeLayout) {
-        prefs.edit { putString(KEY, encode(layout).toString()) }
+    fun update(transform: (HomeLayout) -> HomeLayout) {
+        synchronized(lock) {
+            val old = _state.value
+            val new = transform(old)
+            if (new == old) return
+            _state.value = new
+            // The layout as it is now (immutable): it's encoded on the writer's thread.
+            StoreWriter.write { commit(prefs.edit().putString(KEY, encode(new).toString())) }
+        }
     }
 
     /**
-     * Sets [layout] and saves it together with [journal] (the ring changes of the same move) in
-     * one write that reaches the disk before this returns. See [MoveJournal].
+     * Sets [layout] and queues one write of it together with [journal] (the ring changes of the
+     * same move): both reach the disk at once, before any write queued after this one. See [MoveJournal].
      */
     fun replaceWithJournal(layout: HomeLayout, journal: String) {
-        _state.value = layout
-        val saved = prefs.edit().putString(KEY, encode(layout).toString()).putString(JOURNAL, journal).commit()
-        if (!saved) Log.w(TAG, "Couldn't save layout")
+        synchronized(lock) {
+            _state.value = layout
+            StoreWriter.write { commit(prefs.edit().putString(KEY, encode(layout).toString()).putString(JOURNAL, journal)) }
+        }
     }
 
-    /** Ring changes saved by [replaceWithJournal] that the rings file may not have yet. */
-    fun journal(): String? = prefs.getString(JOURNAL, null)
+    /** Ring changes saved by [replaceWithJournal] that the rings file may not have yet (read from disk). */
+    fun journal(): String? {
+        StoreWriter.flush()
+        return prefs.getString(JOURNAL, null)
+    }
 
+    /** Queues taking the journal away, once the rings file has its changes (a write queued before this). */
     fun clearJournal() {
-        prefs.edit { remove(JOURNAL) }
+        StoreWriter.write { commit(prefs.edit().remove(JOURNAL)) }
+    }
+
+    /** On the writer's thread: on disk before the next write starts, so the files change in order. */
+    private fun commit(editor: SharedPreferences.Editor) {
+        if (!editor.commit()) Log.w(TAG, "Couldn't save layout")
     }
 
     /**
@@ -189,6 +205,7 @@ class LayoutStore(context: Context) {
      * and [HomeLayout.loadFailed] is set. No saved layout at all (a fresh install) starts empty.
      */
     private fun load(): HomeLayout {
+        StoreWriter.flush() // what an earlier store of this file still had to write
         val raw = prefs.getString(KEY, null) ?: return HomeLayout()
         val problems = ArrayList<String>()
         val layout = try {
@@ -200,7 +217,7 @@ class LayoutStore(context: Context) {
         if (problems.isEmpty()) return layout
         Log.w(TAG, "Couldn't read all of the saved layout (copied to $BACKUP_KEY): ${problems.joinToString("; ")}")
         // The first copy is kept: it's the one with the most in it.
-        if (!prefs.contains(BACKUP_KEY)) prefs.edit { putString(BACKUP_KEY, raw) }
+        if (!prefs.contains(BACKUP_KEY)) StoreWriter.write { commit(prefs.edit().putString(BACKUP_KEY, raw)) }
         return layout.copy(initialized = true, loadFailed = true)
     }
 

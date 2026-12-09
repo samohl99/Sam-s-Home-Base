@@ -49,12 +49,14 @@ class LayoutStoreDecodeTest {
     /** Saves [saved] the way the app does, then changes the saved text with [edit]; returns that text. */
     private fun saveThenEdit(edit: (JSONObject) -> Unit = {}): String {
         LayoutStore(context).update { saved }
+        StoreWriter.flush() // saved in the background
         val json = JSONObject(prefs.getString(LayoutStore.KEY, null)!!)
         edit(json)
         return json.toString().also { prefs.edit().putString(LayoutStore.KEY, it).commit() }
     }
 
-    private fun readBack(): HomeLayout = LayoutStore(context).state.value
+    /** A fresh store's layout, once the backup it may have queued is written. */
+    private fun readBack(): HomeLayout = LayoutStore(context).state.value.also { StoreWriter.flush() }
 
     @Test
     fun aGoodLayout_isReadBackWhole_withItsVersion_andNoBackup() {
@@ -109,11 +111,13 @@ class LayoutStoreDecodeTest {
         val store = LayoutStore(context)
         val read = store.state.value
         assertEquals(HomeLayout(initialized = true, loadFailed = true), read)
+        StoreWriter.flush()
         assertEquals(raw, prefs.getString(LayoutStore.BACKUP_KEY, null))
 
         // HomeViewModel's first-run step leaves it alone, so nothing is written over the saved text.
         store.update { LayoutOps.seedLayout(it, Fixtures.allApps) }
         assertSame(read, store.state.value)
+        StoreWriter.flush()
         assertEquals(raw, prefs.getString(LayoutStore.KEY, null))
 
         // Still unreadable next time: the first backup is the one kept.
@@ -128,6 +132,7 @@ class LayoutStoreDecodeTest {
         val store = LayoutStore(context)
         assertTrue(store.state.value.loadFailed)
         store.update { it.copy(drawerSort = DrawerSort.ALPHABETICAL) }
+        StoreWriter.flush()
         assertFalse(JSONObject(prefs.getString(LayoutStore.KEY, null)!!).has("loadFailed"))
         val next = readBack()
         assertFalse(next.loadFailed)

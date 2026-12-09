@@ -194,6 +194,57 @@ class WidgetHostManagerTest {
     }
 
     @Test
+    fun setupFinishedAfterTheProcessDied_keepsTheWidget_whenTheCleanUpRunsBeforeTheModelHasIt() = runBlocking {
+        allowBinding(true)
+        WidgetHostManager(context).startAdd(activity, notes, user, WidgetTarget.PAGE, 2, 2)
+        val id = WidgetSystem.allocated.single()
+        assertEquals("the setup screen is open", listOf(id to WidgetHostManager.REQUEST_CONFIGURE), WidgetSystem.setupScreens)
+
+        // Home Base was killed behind the setup screen; the new process gets the answer before the
+        // home screen is drawn. The page places the widget (saving it in the layout), then the
+        // first clean-up runs with a model that doesn't have it yet.
+        val restarted = WidgetHostManager(context)
+        restarted.result(WidgetHostManager.REQUEST_CONFIGURE, Activity.RESULT_OK, Intent().putExtra(AppWidgetManager.EXTRA_APPWIDGET_ID, id))
+        restarted.placementHandled(restarted.placements.value.single())
+        restarted.deleteUnused(used = emptySet())
+
+        assertTrue("the configured widget's id isn't freed", WidgetSystem.deleted.isEmpty())
+        assertTrue(id in WidgetSystem.existing)
+    }
+
+    @Test
+    fun bindAllowedAfterTheProcessDied_keepsTheSlotWidget_whenTheCleanUpRunsBeforeTheModelHasIt() = runBlocking {
+        WidgetSystem.existing += 11 // lost by an earlier crash
+        allowBinding(false)
+        WidgetHostManager(context).startAdd(activity, clock, user, WidgetTarget.SLOT, 4, 1)
+        val id = WidgetSystem.allocated.single()
+
+        // Killed behind the "allow widgets" dialog; the answer reaches a new process.
+        val restarted = WidgetHostManager(context)
+        restarted.result(WidgetHostManager.REQUEST_BIND, Activity.RESULT_OK)
+        val placement = restarted.placements.value.single()
+        assertEquals(WidgetPlacement(id, WidgetTarget.SLOT, 4, 1), placement)
+        restarted.placementHandled(placement)
+        restarted.deleteUnused(used = emptySet())
+
+        assertEquals("only the id nothing uses is freed", listOf(11), WidgetSystem.deleted)
+        assertEquals(setOf(id), WidgetSystem.existing)
+    }
+
+    @Test
+    fun aRestoredAdd_thatIsCancelled_isStillFreed() {
+        allowBinding(false)
+        WidgetHostManager(context).startAdd(activity, clock, user, WidgetTarget.PAGE, 4, 2)
+        val id = WidgetSystem.allocated.single()
+
+        val restarted = WidgetHostManager(context)
+        restarted.result(WidgetHostManager.REQUEST_BIND, Activity.RESULT_CANCELED)
+        assertEquals(listOf(id), WidgetSystem.deleted)
+        assertTrue(restarted.placements.value.isEmpty())
+        assertNull(pendingSaved())
+    }
+
+    @Test
     fun setupFailingToStart_freesTheIdAndSaysSo() {
         allowBinding(true)
         WidgetSystem.setupScreenFails = true

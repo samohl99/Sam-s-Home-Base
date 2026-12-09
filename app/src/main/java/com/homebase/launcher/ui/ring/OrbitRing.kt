@@ -24,6 +24,7 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
+import androidx.compose.runtime.snapshotFlow
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.geometry.Offset
@@ -51,12 +52,14 @@ import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.isTraversalGroup
 import androidx.compose.ui.semantics.onClick
 import androidx.compose.ui.semantics.onLongClick
 import androidx.compose.ui.semantics.role
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.semantics.stateDescription
 import androidx.compose.ui.semantics.toggleableState
+import androidx.compose.ui.semantics.traversalIndex
 import androidx.compose.ui.state.ToggleableState
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.style.TextAlign
@@ -78,6 +81,7 @@ import kotlin.math.abs
 import kotlin.math.cos
 import kotlin.math.floor
 import kotlin.math.roundToInt
+import kotlinx.coroutines.flow.filterNotNull
 
 /**
  * Apps on a tilted ring around a planet. Still until dragged; a horizontal drag that starts on
@@ -175,12 +179,24 @@ fun OrbitRing(
 
     fun turnOf(index: Int): Float? = if (drag.active) keys.getOrNull(index)?.let { drag.turns[it]?.value } else null
 
+    // Screen readers go round the ring from the app at the front (then the one to its right, round
+    // the back and in from the left), not by rows on screen. Taken from the front where the ring
+    // last stopped (settled, or turned to its saved app), never from a frame of a spin.
+    val count = apps.size
+    var settledFront by remember(state) { mutableIntStateOf(state.frontIndex(count)) }
+    LaunchedEffect(state, count) {
+        snapshotFlow { state.position.takeIf { !state.isAnimating && it == floor(it) } }
+            .filterNotNull()
+            .collect { settledFront = Math.floorMod(it.toInt(), count.coerceAtLeast(1)) }
+    }
+
     Layout(
         modifier = modifier
             .onGloballyPositioned {
                 holder.coordinates = it
                 probe?.coordinates = it
             }
+            .semantics { isTraversalGroup = true }
             .pointerInput(state) {
                 awaitEachGesture {
                     val down = awaitFirstDown(requireUnconsumed = false)
@@ -263,6 +279,7 @@ fun OrbitRing(
                             .layoutId(index)
                             .semantics(mergeDescendants = true) {
                                 contentDescription = app.label
+                                traversalIndex = Math.floorMod(index - settledFront, count).toFloat()
                                 if (itemState != null) stateDescription = itemState
                                 onClick { click(index); true }
                                 if (selected != null) {
@@ -482,8 +499,11 @@ private const val PlanetSphereId = "planetSphere"
 private const val GapId = "gap"
 private const val TWO_PI = (2 * PI).toFloat()
 
-private val LabelGap = 4.dp
-private val LabelLineHeight = 17.sp
+/** Space between a ring app's icon and its label, at front-app size (tests measure with it). */
+internal val LabelGap = 4.dp
+
+/** Line height of a ring app's label (tests measure with it). */
+internal val LabelLineHeight = 17.sp
 private val LabelStyle = TextStyle(
     color = Color.White,
     fontSize = 13.sp, // One UI home label size

@@ -1,5 +1,6 @@
 package com.homebase.launcher.data
 
+import android.content.Context
 import com.homebase.launcher.HomePages
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertSame
@@ -21,6 +22,9 @@ class RingStoreTest {
     private val second = pages[1]
     private val keys = List(10) { "com.example.app$it/.Main#0" }
 
+    private val prefs = context.getSharedPreferences("rings", Context.MODE_PRIVATE)
+
+    /** What a new store reads from the file (it waits for the writes still queued first). */
     private fun restarted() = RingStore(context, pages).state.value
 
     @Test
@@ -59,9 +63,10 @@ class RingStoreTest {
         RingStore(context, pages).replace(mapOf(first to a, second to b))
         assertEquals(mapOf(first to a, second to b), restarted())
 
-        // Written straight to disk (a move's journal step) reads back the same.
+        // Waited for until it's on disk, it reads back the same.
         val c = SavedRing(keys.reversed(), keys[9])
         RingStore(context, pages).replace(mapOf(second to c), sync = true)
+        assertEquals(c.keys.joinToString("\n"), prefs.getString("ring.$second.apps", null))
         assertEquals(mapOf(first to a, second to c), restarted())
     }
 }

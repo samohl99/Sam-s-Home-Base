@@ -13,6 +13,7 @@ import androidx.compose.ui.unit.dp
 import com.homebase.launcher.HomePages
 import com.homebase.launcher.data.HomeLayout
 import com.homebase.launcher.data.LayoutStore
+import com.homebase.launcher.data.StoreWriter
 import com.homebase.launcher.testing.Fixtures
 import com.homebase.launcher.testing.saveAs
 import com.homebase.launcher.ui.HomeScreenContent
@@ -48,6 +49,7 @@ class UnreadableLayoutCleanupTest {
     /** The layout as LayoutStore reads it back after [WidgetFixtures.layout] was saved and then changed by [edit]. */
     private fun savedAndReadBack(edit: (String) -> String): HomeLayout {
         LayoutStore(context).update { WidgetFixtures.layout() }
+        StoreWriter.flush() // saved in the background
         val raw = edit(prefs.getString(LayoutStore.KEY, null)!!)
         prefs.edit().putString(LayoutStore.KEY, raw).commit()
         return LayoutStore(context).state.value

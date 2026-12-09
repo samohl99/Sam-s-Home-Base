@@ -118,7 +118,7 @@ class PlanetArtScreenshotTest {
         val apps = appsOn(page)
         val density = resources.displayMetrics.density
         val iconMaxPx = config.iconSize.value * config.frontScale * density
-        val labelPx = (4f + 17f) * density // OrbitRing's label gap and line height
+        val labelPx = with(compose.density) { (LabelGap + LabelLineHeight.toDp()).toPx() } // as OrbitRing measures it
         // The front app is drawn at full size, the back one scaled about its icon's centre.
         val front = bounds(apps[0])
         val back = bounds(apps[apps.size / 2])

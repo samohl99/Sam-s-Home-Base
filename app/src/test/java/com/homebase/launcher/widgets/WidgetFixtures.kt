@@ -248,7 +248,12 @@ class FakeWidgetHost(
     val unusedChecks = mutableListOf<Set<Int>>()
 
     override fun providerInfo(appWidgetId: Int) = infos[appWidgetId]
-    override fun view(context: Context, appWidgetId: Int) = views.getOrPut(appWidgetId) { WidgetFixtures.fakeView(context, appWidgetId) }
+    override fun view(context: Context, appWidgetId: Int) = views.getOrPut(appWidgetId) {
+        WidgetFixtures.fakeView(context, appWidgetId).apply {
+            // As AppWidgetHostView.setAppWidget does on a phone: the view is named after the widget.
+            contentDescription = infos[appWidgetId]?.let { runCatching { it.loadLabel(context.packageManager) }.getOrNull() }
+        }
+    }
     fun viewOf(appWidgetId: Int): LauncherAppWidgetHostView? = views[appWidgetId]
     override val placements: StateFlow<List<WidgetPlacement>> = placementFlow
     override fun placementHandled(placement: WidgetPlacement) {

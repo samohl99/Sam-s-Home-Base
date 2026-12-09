@@ -135,4 +135,16 @@ class LauncherAppWidgetHostViewTest {
         view.layout(0, 0, 600, 400)
         assertTrue(view.isScrollable)
     }
+
+    @Test
+    fun theWidgetsNameFromTheSystem_doesNotMakeTheViewAScreenReaderStop() {
+        val temperature = TextView(activity).apply { text = "18°" }
+        view.addView(temperature)
+        // What AppWidgetHostView.setAppWidget does with the widget's name on a phone.
+        view.contentDescription = "Reloj"
+
+        assertFalse("the home screen's own widget item has the name", view.isImportantForAccessibility)
+        assertTrue("the widget's texts are still read", temperature.isImportantForAccessibility)
+        assertTrue("and its buttons", button.isImportantForAccessibility)
+    }
 }
