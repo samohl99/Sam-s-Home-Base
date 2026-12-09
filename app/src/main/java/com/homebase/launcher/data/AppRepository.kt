@@ -44,9 +44,11 @@ sealed interface AppRemoval {
     data class Package(val packageName: String, val userSerial: Long) : AppRemoval
 
     /**
-     * A profile (a work profile, a clone, private space) was removed. Its serial can't be read
-     * any more: the profiles that no longer exist are the ones whose serial has no user
-     * ([AppPresence.userExists]).
+     * A profile (a work profile, a clone, private space) is being removed. Its serial can't be
+     * read any more: the profiles that no longer exist are the ones whose serial has no user
+     * ([AppPresence.userExists]). The system sends this before it has finished removing the
+     * profile, so for a while (seconds, longer for a big profile) the removed one can still be
+     * found by its serial: listeners look again later (see HomeViewModel's AppRemovals).
      */
     data object ProfileGone : AppRemoval
 }
@@ -56,7 +58,10 @@ sealed interface AppRemoval {
  * call it off the main thread. Faked in tests.
  */
 interface AppPresence {
-    /** Whether the user profile with serial [userSerial] still exists. */
+    /**
+     * Whether the user profile with serial [userSerial] still exists. A profile being removed
+     * still does until the system has finished removing it; a serial is never given out again.
+     */
     fun userExists(userSerial: Long): Boolean
 
     /**
