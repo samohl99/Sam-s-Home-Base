@@ -50,6 +50,12 @@ class LauncherAppWidgetHostView(context: Context) : AppWidgetHostView(context) {
         // Our own long-press handling replaces the framework's focus highlight and long click.
         isLongClickable = false
         defaultFocusHighlightEnabled = false
+        // The framework names this view after the widget (setAppWidget sets its content
+        // description), which would make it a second screen-reader stop with that name and no
+        // actions. HostedWidget's node is the widget's one named item, so this view stays out of
+        // the accessibility tree. NO, not NO_HIDE_DESCENDANTS: the widget's own texts and buttons
+        // are still read. Set before setAppWidget, so a description can't make it important again.
+        importantForAccessibility = IMPORTANT_FOR_ACCESSIBILITY_NO
     }
 
     override fun onInterceptTouchEvent(ev: MotionEvent): Boolean {

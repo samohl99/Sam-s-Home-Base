@@ -4,8 +4,7 @@ import android.util.Log
 import androidx.annotation.VisibleForTesting
 import java.util.concurrent.CountDownLatch
 import java.util.concurrent.Executor
-import java.util.concurrent.LinkedBlockingQueue
-import java.util.concurrent.ThreadPoolExecutor
+import java.util.concurrent.Executors
 import java.util.concurrent.TimeUnit
 import java.util.concurrent.atomic.AtomicInteger
 
@@ -16,19 +15,23 @@ import java.util.concurrent.atomic.AtomicInteger
  * tens of milliseconds while the phone is busy installing updates or taking photos).
  *
  * The stores change their in-memory state at once on the caller's thread and hand each write the
- * state it saves. As every write goes through this one queue in the order the state changed, a
- * write can't be overtaken by an older one, and the disk only ever holds a state the app had: the
- * move journal's order (layout with journal, then rings, then clearing the journal) holds on disk
- * as well.
+ * state it saves. Every write goes through one queue in the order the state changed and starts only
+ * once the one before it has finished ([InOrderExecutor]), so a write can't be overtaken by an
+ * older one, and the disk only ever holds a state the app had: the move journal's order (layout
+ * with journal, then rings, then clearing the journal) holds on disk as well.
  */
 object StoreWriter {
 
     private const val TAG = "StoreWriter"
 
-    /** One thread at most, which ends when there's nothing to write (writes keep their order). */
-    private val background: Executor = ThreadPoolExecutor(1, 1, 10L, TimeUnit.SECONDS, LinkedBlockingQueue()) { task ->
-        Thread(task, "HomeBase-StoreWriter").apply { isDaemon = true }
-    }.apply { allowCoreThreadTimeOut(true) }
+    /**
+     * The writer's thread: one daemon thread that stays for the life of the process, like the
+     * system's own SharedPreferences writer (an idle thread costs nothing). As it never ends, no
+     * new thread takes over while writes wait, and [InOrderExecutor] would keep their order if one did.
+     */
+    private val background: Executor = InOrderExecutor(
+        Executors.newSingleThreadExecutor { task -> Thread(task, "HomeBase-StoreWriter").apply { isDaemon = true } },
+    )
 
     @Volatile
     private var executor: Executor = background
@@ -78,4 +81,39 @@ object StoreWriter {
     }
 
     private const val FLUSH_TIMEOUT_SECONDS = 5L
+}
+
+/**
+ * Hands tasks to [executor] one at a time, each only once the one before it has finished, so they
+ * run strictly in the order they came whatever order [executor] would pick. A thread pool alone
+ * doesn't promise that: while a ThreadPoolExecutor replaces its worker thread, a task that arrives
+ * then can start before the ones already queued.
+ */
+internal class InOrderExecutor(private val executor: Executor) : Executor {
+
+    private val waiting = ArrayDeque<Runnable>()
+
+    /** The task handed to [executor] and not finished yet; null when nothing is running. */
+    private var running: Runnable? = null
+
+    @Synchronized
+    override fun execute(command: Runnable) {
+        waiting.addLast(
+            Runnable {
+                try {
+                    command.run()
+                } finally {
+                    next()
+                }
+            },
+        )
+        if (running == null) next()
+    }
+
+    @Synchronized
+    private fun next() {
+        val task = waiting.removeFirstOrNull()
+        running = task
+        if (task != null) executor.execute(task)
+    }
 }

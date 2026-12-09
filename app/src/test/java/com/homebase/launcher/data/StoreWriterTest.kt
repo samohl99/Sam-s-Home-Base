@@ -2,7 +2,12 @@ package com.homebase.launcher.data
 
 import android.content.Context
 import com.homebase.launcher.HomePages
+import java.util.Collections
+import java.util.concurrent.CountDownLatch
 import java.util.concurrent.Executor
+import java.util.concurrent.LinkedBlockingQueue
+import java.util.concurrent.ThreadPoolExecutor
+import java.util.concurrent.TimeUnit
 import org.junit.After
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNotEquals
@@ -49,6 +54,20 @@ class StoreWriterTest {
         fun runNext() = queue.removeFirst().run()
         fun runAll() {
             while (queue.isNotEmpty()) runNext()
+        }
+    }
+
+    /**
+     * A pool that starts the newest task first. A ThreadPoolExecutor does that now and then: while
+     * its worker thread is being replaced, a task that arrives starts before the queued ones.
+     */
+    private class NewestFirst : Executor {
+        val queue = ArrayDeque<Runnable>()
+        override fun execute(command: Runnable) {
+            queue.addLast(command)
+        }
+        fun runAll() {
+            while (queue.isNotEmpty()) queue.removeLast().run()
         }
     }
 
@@ -184,5 +203,58 @@ class StoreWriterTest {
         StoreWriter.write { error("disk full") }
         layout.update { it.copy(drawerSort = DrawerSort.ALPHABETICAL) }
         assertEquals(DrawerSort.ALPHABETICAL, LayoutStore(context).state.value.drawerSort)
+    }
+
+    @Test
+    fun aMovesWrites_runInOrder_evenOnAPoolThatWouldStartTheNewestFirst() {
+        val writes = listOf("layout + journal", "rings", "clear the journal")
+        val ran = mutableListOf<String>()
+        // Such a pool on its own runs them backwards: the rings would reach the disk before the journal.
+        val pool = NewestFirst()
+        writes.forEach { w -> pool.execute { ran += w } }
+        pool.runAll()
+        assertEquals(writes.reversed(), ran)
+
+        ran.clear()
+        val inOrder = InOrderExecutor(pool)
+        writes.forEach { w -> inOrder.execute { ran += w } }
+        assertEquals("one write at a time goes to the pool", 1, pool.queue.size)
+        pool.runAll()
+        assertEquals(writes, ran)
+
+        // One that fails doesn't hold up the ones after it.
+        ran.clear()
+        inOrder.execute { error("disk full") }
+        inOrder.execute { ran += "next" }
+        runCatching { pool.runAll() }
+        pool.runAll()
+        assertEquals(listOf("next"), ran)
+    }
+
+    @Test
+    fun writesQueuedRightAfterTheThreadWentIdle_keepTheirOrder() {
+        // The pool shape that can start a newer task first: one thread that ends when idle (here
+        // after a microsecond, so its thread comes and goes all the time).
+        val pool = ThreadPoolExecutor(1, 1, 1L, TimeUnit.MICROSECONDS, LinkedBlockingQueue()).apply { allowCoreThreadTimeOut(true) }
+        val inOrder = InOrderExecutor(pool)
+        try {
+            repeat(20_000) { round ->
+                val ran = Collections.synchronizedList(ArrayList<Int>())
+                val done = CountDownLatch(3)
+                repeat(3) { n ->
+                    inOrder.execute {
+                        ran += n
+                        done.countDown()
+                    }
+                }
+                assertTrue("round $round finished", done.await(5, TimeUnit.SECONDS))
+                assertEquals("round $round", listOf(0, 1, 2), ran.toList())
+                // Let the thread go idle and end before the next burst.
+                val until = System.nanoTime() + 2_000
+                while (System.nanoTime() < until) Thread.onSpinWait()
+            }
+        } finally {
+            pool.shutdown()
+        }
     }
 }

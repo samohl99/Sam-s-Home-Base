@@ -3,12 +3,16 @@ package com.homebase.launcher.widgets
 import android.appwidget.AppWidgetProviderInfo
 import android.content.pm.ActivityInfo
 import android.content.pm.ApplicationInfo
+import android.view.View
+import android.view.ViewGroup
+import android.widget.TextView
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.pager.rememberPagerState
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.LocalView
 import androidx.compose.ui.semantics.SemanticsActions
 import androidx.compose.ui.test.SemanticsNodeInteraction
 import androidx.compose.ui.test.junit4.createComposeRule
@@ -75,9 +79,13 @@ class HostedWidgetAccessibilityTest {
         ),
     )
 
+    /** The window's views. */
+    private lateinit var root: View
+
     private fun show(layout: HomeLayout = WidgetFixtures.layout(), page: Int = HomePages.WIDGET_PAGE) {
         val model = Fixtures.model(layout = layout)
         compose.setContent {
+            root = LocalView.current.rootView
             CompositionLocalProvider(LocalWidgetHost provides host) {
                 HomeScreenContent(
                     model = model,
@@ -100,6 +108,15 @@ class HostedWidgetAccessibilityTest {
         return compose.onNodeWithContentDescription(label)
     }
 
+    /** The views in the window a screen reader stops on (Compose's own items are inside its view). */
+    private fun screenReaderViews(): List<View> = buildList {
+        fun visit(v: View) {
+            if (v.isImportantForAccessibility) add(v)
+            if (v is ViewGroup) for (i in 0 until v.childCount) visit(v.getChildAt(i))
+        }
+        visit(root)
+    }
+
     private fun SemanticsNodeInteraction.runMenuAction() {
         val action = fetchSemanticsNode().config[SemanticsActions.CustomActions].single { it.label == menuLabel }
         compose.runOnUiThread { assertTrue(action.action()) }
@@ -113,6 +130,13 @@ class HostedWidgetAccessibilityTest {
         val node = clock.fetchSemanticsNode()
         assertEquals("its long press says what it does", menuLabel, node.config[SemanticsActions.OnLongClick].label)
         assertTrue("it doesn't swallow the widget's own views", node.children.isEmpty())
+
+        // The system names the widget's view too (as on a phone), but that view is no second stop
+        // reading the same name: only the widget's own texts are read after the item.
+        assertEquals("Reloj", host.viewOf(WidgetFixtures.CLOCK)?.contentDescription)
+        val views = screenReaderViews()
+        assertTrue("no view named after the widget", views.none { it.contentDescription == "Reloj" })
+        assertTrue("its time is still read", views.any { it is TextView && it.text == "10:08" })
 
         clock.performSemanticsAction(SemanticsActions.OnLongClick)
         compose.waitForIdle()

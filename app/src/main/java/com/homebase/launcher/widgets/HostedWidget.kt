@@ -98,7 +98,8 @@ internal fun HostedWidget(
     ) {
         // The widget itself for TalkBack, Switch Access and Voice Access: its name, and its menu as
         // the long press and as an action. Under the widget's view (first in reading order, no
-        // touches of its own), so the widget's own texts and buttons are still read after it.
+        // touches of its own), so the widget's own texts and buttons are still read after it. The
+        // widget's view itself is no stop of its own (see LauncherAppWidgetHostView).
         Box(
             Modifier
                 .matchParentSize()
