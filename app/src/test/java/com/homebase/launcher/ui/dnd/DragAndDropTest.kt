@@ -146,6 +146,12 @@ class DragAndDropTest {
         compose.waitForIdle()
     }
 
+    /** The touch is cancelled (ACTION_CANCEL: the screen turning off, a full-screen call on top). */
+    private fun cancelTouch() {
+        compose.onRoot().performTouchInput { cancel() }
+        compose.waitForIdle()
+    }
+
     // ---- Where things are (root px) ----
 
     private val rootWidth: Float get() = compose.onRoot().fetchSemanticsNode().size.width.toFloat()
@@ -536,6 +542,128 @@ class DragAndDropTest {
         assertEquals(WidgetFixtures.gridFolder.keys - key(c[15]), actions.layout.folders.getValue(WidgetFixtures.gridFolder.id).keys)
     }
 
+    // ---- A cancelled touch puts the item back: nothing is dropped ----
+
+    /** Nothing was asked of the layout or the system, and the home screen is as it was. */
+    private fun assertNothingChanged() {
+        assertNull(ui.dnd.session)
+        assertTrue(actions.attempts.isEmpty())
+        assertTrue(actions.moves.isEmpty())
+        assertTrue(actions.calls.none { it.startsWith("uninstall:") || it.startsWith("widgetDelete:") })
+        assertEquals(WidgetFixtures.layout(Page3), actions.layout)
+        assertEquals(a.map { it.key }, ring(ringA))
+        assertEquals(b.map { it.key }, ring(ringB))
+    }
+
+    @Test
+    fun cancelledTouch_ringAppOverAnotherSpot_putsItBack() {
+        show()
+        pressAndHold(ringIcon("A10"))
+        moveFinger(between("A2", "A3"))
+        assertEquals(Hover.Drop(DropSpot.Ring(ringA, 2)), ui.dnd.hover)
+        cancelTouch()
+        assertNothingChanged()
+        // The next touch works as usual: a long press, a move and a lift drop the app.
+        pressAndHold(ringIcon("A10"))
+        moveFinger(between("A2", "A3"))
+        release()
+        assertEquals(listOf(DragMove(key(a[9]), ItemSource.Ring(ringA), DropSpot.Ring(ringA, 2))), actions.moves)
+    }
+
+    @Test
+    fun cancelledTouch_overRemove_keepsTheAppOnItsRing() {
+        show()
+        pressAndHold(ringIcon("A3"))
+        moveFinger(ringIcon("A3") + Offset(0f, -120f))
+        moveFinger(textCenter("Remove"))
+        assertEquals(Hover.Drop(DropSpot.Remove), ui.dnd.hover)
+        cancelTouch()
+        assertNothingChanged()
+    }
+
+    @Test
+    fun cancelledTouch_overUninstall_asksNothing() {
+        show()
+        pressAndHold(ringIcon("A3"))
+        moveFinger(ringIcon("A3") + Offset(0f, -120f))
+        compose.waitUntil(5_000) { ui.dnd.canUninstall }
+        compose.waitForIdle()
+        moveFinger(textCenter("Uninstall"))
+        assertEquals(Hover.Uninstall, ui.dnd.hover)
+        cancelTouch()
+        assertNothingChanged()
+    }
+
+    @Test
+    fun cancelledTouch_page3AppOverAnotherApp_makesNoFolder() {
+        show(page = HomePages.WIDGET_PAGE)
+        pressAndHold(iconOf("C13"))
+        lift()
+        moveFinger(iconOf("C12"))
+        assertEquals(Hover.Drop(DropSpot.Cell(0, 2), merge = true), ui.dnd.hover)
+        cancelTouch()
+        assertNothingChanged()
+    }
+
+    @Test
+    fun cancelledTouch_folderOverRemove_keepsTheFolder() {
+        show(page = HomePages.WIDGET_PAGE)
+        pressAndHold(iconOf("Social"))
+        lift()
+        assertTrue(ui.dnd.session?.item is DragItem.Folder)
+        moveFinger(textCenter("Remove"))
+        assertEquals(Hover.Drop(DropSpot.Remove), ui.dnd.hover)
+        cancelTouch()
+        assertNothingChanged()
+        assertEquals(WidgetFixtures.gridFolder, actions.layout.folders[WidgetFixtures.gridFolder.id])
+    }
+
+    @Test
+    fun cancelledTouch_widgetOverRemove_keepsTheWidget() {
+        show(page = HomePages.WIDGET_PAGE)
+        pressAndHold(gridPoint(1f, 4f))
+        lift()
+        moveFinger(textCenter("Remove"))
+        assertEquals(Hover.Drop(DropSpot.Remove), ui.dnd.hover)
+        cancelTouch()
+        assertNothingChanged()
+    }
+
+    // ---- A widget taken off the home screen is freed ----
+
+    @Test
+    fun widget_droppedOnRemove_leavesThePage_andIsFreedInTheWidgetHost() {
+        show(page = HomePages.WIDGET_PAGE)
+        pressAndHold(gridPoint(1f, 4f))
+        lift()
+        assertNull(ui.widgetMenu)
+        moveFinger(textCenter("Remove"))
+        assertEquals(Hover.Drop(DropSpot.Remove), ui.dnd.hover)
+        release()
+
+        assertTrue(actions.layout.gridItems.none { it.id == "item:weather" })
+        assertEquals(listOf("widgetDelete:${WidgetFixtures.WEATHER}"), actions.calls.filter { it.startsWith("widgetDelete:") })
+        assertNull(ui.dnd.session)
+    }
+
+    @Test
+    fun widget_movedOnThePage_orAppRemoved_freesNoWidget() {
+        show(page = HomePages.WIDGET_PAGE)
+        pressAndHold(gridPoint(1f, 4f))
+        moveFinger(whileLifted(gridPoint(2.7f, 3.8f)))
+        assertEquals(Hover.Drop(DropSpot.Cell(2, 3)), ui.dnd.hover)
+        release()
+        pressAndHold(iconOf("C13"))
+        lift()
+        moveFinger(textCenter("Remove"))
+        release()
+
+        assertEquals(2 to 3, actions.layout.gridItems.single { it.id == "item:weather" }.let { it.x to it.y })
+        assertTrue(actions.layout.gridItems.none { it.id == "item:app2" })
+        assertEquals(2, actions.moves.size)
+        assertTrue(actions.calls.none { it.startsWith("widgetDelete:") })
+    }
+
     companion object {
         val StatusBar = 39.dp
         val GestureBar = 17.dp
@@ -573,12 +701,16 @@ class LiveLayoutActions(
         ),
     )
     var settings by mutableStateOf(settings)
+    /** Moves that went through. */
     val moves = mutableListOf<DragMove>()
+    /** Every move asked for, refused ones too. */
+    val attempts = mutableListOf<DragMove>()
 
     val model: HomeModel
         get() = buildHomeModel(apps = Fixtures.allApps, saved = rings, layout = layout, settings = settings, badges = emptyMap())
 
     override fun moveItem(ref: String, from: ItemSource, to: DropSpot): MoveResult {
+        attempts += DragMove(ref, from, to)
         if (settings.lockLayout) return MoveResult.REFUSED
         val ctx = LayoutMoves.Context(
             shown = Fixtures.allApps.mapTo(HashSet()) { it.key },
@@ -605,5 +737,9 @@ class LiveLayoutActions(
 
     override fun uninstall(app: AppEntry) {
         calls += "uninstall:${app.label}"
+    }
+
+    override fun widgetDelete(appWidgetId: Int) {
+        calls += "widgetDelete:$appWidgetId"
     }
 }

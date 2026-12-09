@@ -35,6 +35,8 @@ import com.homebase.launcher.ui.dnd.MoveResult
  *   a ring or the dock, never joins a folder, and nothing joins it.
  * - A ring keeps the app at its front unless that app is the one moving; then the app that slides
  *   into its place is in front (so the ring never seems to spin after a drop).
+ * - Inside an open folder its own apps change places ([DropSpot.FolderPos]); the folder keeps
+ *   every app, also in the Apps screen, where apps dragged out are otherwise copied.
  * - A grid page the move leaves empty goes, the pages after it moving down one
  *   ([LayoutOps.compactGridPages]); only once it's dropped, never while it's dragged.
  */
@@ -71,6 +73,12 @@ object LayoutMoves {
         ctx: Context,
     ): Result {
         if (!holds(layout, rings, ref, from)) return refused
+        if (to is DropSpot.FolderPos) {
+            // Rearranging an open folder: only its own apps, and nothing else changes (not even in
+            // the Apps screen, whose apps are otherwise copied; never dissolving the folder).
+            if (from !is ItemSource.InFolder || from.folderId != to.folderId || !Refs.isApp(ref)) return refused
+            return Result.Moved(LayoutOps.folderMove(layout, to.folderId, ref, to.index, ctx.shown), rings)
+        }
         val copy = isCopy(layout, from)
         if ((to is DropSpot.Ring || to is DropSpot.Dock) && !Refs.isApp(ref)) return refused
         if (to is DropSpot.Remove && copy) return refused
@@ -161,6 +169,7 @@ object LayoutMoves {
                 l = l.copy(dock = dock)
             }
             is DropSpot.Cell -> l = placeOnGrid(l, ref, to, gridHole, ctx) ?: return refused
+            is DropSpot.FolderPos -> return refused // rearranging a folder is done above
         }
         // Once it has landed (its target page worked out above), a page it left empty goes.
         return Result.Moved(LayoutOps.compactGridPages(l), r)

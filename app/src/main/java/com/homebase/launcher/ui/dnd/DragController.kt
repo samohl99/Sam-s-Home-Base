@@ -36,8 +36,9 @@ import kotlinx.coroutines.withContext
  * controller it may be picked up ([arm]). If the finger then moves past touch slop, the menu
  * closes and the item lifts: a larger copy with a shadow follows the finger while its own place
  * stays empty. Lifting the finger drops it on whatever [DropTarget] is under it (a ring, the dock,
- * a widget page cell, the Remove bar...), saved through [HomeActions.moveItem]; where it can't go,
- * it flies back. Holding it at a page's left or right edge turns the page.
+ * a widget page cell, a place in an open folder, the Remove bar...), saved through
+ * [HomeActions.moveItem]; where it can't go, or when the touch is cancelled, it flies back.
+ * Holding it at a page's left or right edge turns the page.
  *
  * The finger is followed by [dragAndDrop] at the root of the home screen, which sees every touch
  * before anything else and, once something is picked up, keeps the rest of the touch for itself:
@@ -386,7 +387,15 @@ class DragController internal constructor(private val ui: HomeUiState) {
             is Hover.Drop -> when (actions.moveItem(s.item.ref, s.source, h.spot)) {
                 MoveResult.MOVED -> {
                     haptics?.performHapticFeedback(HapticFeedbackType.Confirm)
-                    if (h.spot == DropSpot.Remove) settleTo(null) else settleTo(target?.landing(h.spot, s))
+                    if (h.spot == DropSpot.Remove) {
+                        // A widget taken off the home screen is freed in the widget host, as the
+                        // widget menu's Remove does, so its app stops updating it. The layout is
+                        // saved by now: dying in between only leaves an id the next start frees.
+                        (s.item as? DragItem.Widget)?.let { actions.widgetDelete(it.appWidgetId) }
+                        settleTo(null)
+                    } else {
+                        settleTo(target?.landing(h.spot, s))
+                    }
                 }
                 MoveResult.NO_ROOM -> {
                     toast(if (h.spot is DropSpot.Ring) R.string.dnd_no_room_ring else R.string.widgets_no_room)
@@ -407,10 +416,21 @@ class DragController internal constructor(private val ui: HomeUiState) {
         }
     }
 
-    /** Flies the item back to where it came from (Apps screen items just fade: it's closed). */
+    /**
+     * Flies the item back to where it came from (Apps screen items just fade: it's closed). An app
+     * whose folder is still open goes back into its own cell there, not to the folder icon under
+     * the panel. Nothing shows where it would have gone any more (a ring's gap, a folder's
+     * shifted apps).
+     */
     private fun goBack() {
         val s = session ?: return
         stopEdge()
+        hover = null
+        val folder = targets.filterIsInstance<FolderPanelTarget>().firstOrNull { it.isOpen() && it.holds(s) }
+        if (folder != null) {
+            if (!s.isCopy) haptics?.performHapticFeedback(HapticFeedbackType.Reject)
+            return settleTo(folder.iconOf(s.item.ref))
+        }
         if (s.isCopy) return settleTo(null)
         val page = s.sourcePage
         val pager = pager

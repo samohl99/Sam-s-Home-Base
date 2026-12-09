@@ -225,6 +225,60 @@ class LayoutOpsTest {
         assertEquals(l, LayoutOps.folderRename(l, "folder:none", "x"))
     }
 
+    @Test
+    fun addingToAnAppsScreenFolder_takesTheAppOutOfItsOtherFolder() {
+        val l = LayoutOps.folderAdd(layout, games.id, listOf("g0"))
+        assertEquals(listOf("g3", "g4", "g0"), l.folders.getValue(games.id).keys)
+        // One place per app in the Apps screen: g0 left Google.
+        assertEquals(listOf("g1", "g2"), l.folders.getValue(google.id).keys)
+        assertEquals(1, appsScreenPlaces(l, "g0"))
+        assertEquals(layout.drawerOrder, l.drawerOrder)
+        // Home is untouched: its folder (also a home screen app's) and the page.
+        assertEquals(homeFolder, l.folders.getValue(homeFolder.id))
+        assertEquals(layout.gridItems, l.gridItems)
+    }
+
+    @Test
+    fun addingToAnAppsScreenFolder_dissolvesAFolderLeftWithOneApp_andTakesLooseAppsOutOfTheOrder() {
+        val l = LayoutOps.folderAdd(layout, games.id, listOf("g0", "g1", "a2"))
+        assertEquals(listOf("g3", "g4", "g0", "g1", "a2"), l.folders.getValue(games.id).keys)
+        // Google was left with g2 alone: dissolved, g2 in its place. a2 is in Games only now.
+        assertFalse(google.id in l.folders)
+        assertEquals(listOf("g2", "a0", "a1", "a3", "a4", "a5", games.id), l.drawerOrder)
+        listOf("g0", "g1", "g2", "a2").forEach { assertEquals(it, 1, appsScreenPlaces(l, it)) }
+        // Taken out again, an app shows on its own at the end of the Apps screen.
+        val out = LayoutOps.folderRemove(l, games.id, "a2")
+        assertEquals(listOf("g2", "a0", "a1", "a3", "a4", "a5", games.id, "a2"), out.drawerOrder)
+    }
+
+    @Test
+    fun addingToAHomeScreenFolder_leavesTheAppsScreenAsItIs() {
+        val l = LayoutOps.folderAdd(layout, homeFolder.id, listOf("g0", "a1"))
+        assertEquals(listOf("g5", "a11", "g0", "a1"), l.folders.getValue(homeFolder.id).keys)
+        assertEquals(google, l.folders.getValue(google.id))
+        assertEquals(layout.drawerOrder, l.drawerOrder)
+        assertEquals(layout, LayoutOps.folderAdd(layout, "folder:none", listOf("g0")))
+    }
+
+    /** How many places app [key] has in the Apps screen: its order and its folders. */
+    private fun appsScreenPlaces(l: HomeLayout, key: String): Int =
+        l.drawerOrder.count { it == key } + l.drawerFolderIds.count { id -> key in l.folders[id]?.keys.orEmpty() }
+
+    @Test
+    fun folderMove_putsTheAppAtThePlace_amongTheAppsThatShow() {
+        val f = Folder("folder:f", "F", 0, listOf("a0", "a1", "hidden", "a2", "a3"))
+        val l = layout.copy(folders = layout.folders + (f.id to f))
+        fun keysAfter(key: String, index: Int) = LayoutOps.folderMove(l, f.id, key, index, ctx().shown).folders.getValue(f.id).keys
+        assertEquals(listOf("a1", "hidden", "a2", "a0", "a3"), keysAfter("a0", 2))
+        assertEquals(listOf("a3", "a0", "a1", "hidden", "a2"), keysAfter("a3", 0))
+        assertEquals(listOf("a0", "hidden", "a2", "a3", "a1"), keysAfter("a1", 3))
+        assertEquals(listOf("a0", "hidden", "a2", "a3", "a1"), keysAfter("a1", 99))
+        // In its own place, or not in the folder: the same layout.
+        assertTrue(LayoutOps.folderMove(l, f.id, "a2", 2, ctx().shown) === l)
+        assertTrue(LayoutOps.folderMove(l, f.id, "a9", 0, ctx().shown) === l)
+        assertTrue(LayoutOps.folderMove(l, "folder:none", "a0", 1, ctx().shown) === l)
+    }
+
     // ---- Rings ----
 
     private val ten = List(10) { "r$it" }
