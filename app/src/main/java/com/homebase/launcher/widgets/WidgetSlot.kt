@@ -18,7 +18,6 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.geometry.CornerRadius
-import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.ColorFilter
 import androidx.compose.ui.graphics.PathEffect
 import androidx.compose.ui.graphics.drawscope.Stroke
@@ -36,7 +35,8 @@ import com.homebase.launcher.ui.HomeUiState
 import com.homebase.launcher.ui.SheetRequest
 import com.homebase.launcher.ui.WidgetMenuRequest
 import com.homebase.launcher.ui.WidgetTarget
-import com.homebase.launcher.ui.components.HomeLabelStyle
+import com.homebase.launcher.ui.components.homeContentColor
+import com.homebase.launcher.ui.components.homeLabelStyle
 
 /** Corner radius of the empty slot's outline (One UI's widget corner). */
 private val SlotCorner = 24.dp
@@ -84,9 +84,13 @@ fun WidgetSlot(model: HomeModel, ui: HomeUiState, actions: HomeActions, modifier
     }
 }
 
-/** The empty slot's outline. Its long press plays the long-press haptic (combinedClickable's default). */
+/**
+ * The empty slot's outline and hint: white, or dark grey on a light wallpaper. Its long press
+ * plays the long-press haptic (combinedClickable's default).
+ */
 @Composable
 private fun EmptySlot(onClick: () -> Unit, onLongClick: () -> Unit) {
+    val color = homeContentColor()
     Box(
         Modifier
             .fillMaxSize()
@@ -103,7 +107,7 @@ private fun EmptySlot(onClick: () -> Unit, onLongClick: () -> Unit) {
         Canvas(Modifier.fillMaxSize()) {
             val stroke = 1.dp.toPx()
             drawRoundRect(
-                color = Color.White.copy(alpha = 0.32f),
+                color = color.copy(alpha = 0.32f),
                 topLeft = androidx.compose.ui.geometry.Offset(stroke / 2, stroke / 2),
                 size = androidx.compose.ui.geometry.Size(size.width - stroke, size.height - stroke),
                 cornerRadius = CornerRadius(SlotCorner.toPx()),
@@ -114,12 +118,12 @@ private fun EmptySlot(onClick: () -> Unit, onLongClick: () -> Unit) {
             Image(
                 painterResource(R.drawable.ic_widget_add),
                 contentDescription = null,
-                colorFilter = ColorFilter.tint(Color.White.copy(alpha = 0.7f)),
+                colorFilter = ColorFilter.tint(color.copy(alpha = 0.7f)),
                 modifier = Modifier.size(18.dp),
             )
             Text(
                 stringResource(R.string.widgets_slot_add),
-                style = HomeLabelStyle.copy(fontSize = 14.sp, color = Color.White.copy(alpha = 0.7f)),
+                style = homeLabelStyle().copy(fontSize = 14.sp, color = color.copy(alpha = 0.7f)),
             )
         }
     }

@@ -21,6 +21,7 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.em
@@ -32,6 +33,9 @@ import com.homebase.launcher.ui.components.HomeLabelStyle
 /**
  * One UI's edit-mode buttons under the shrunken home pages: four equal columns, icons in a line
  * at the top and the labels under them.
+ *
+ * Not [enabled] (fading out as edit mode ends) they take no taps and TalkBack doesn't see them,
+ * so a quick tap on the dock coming back under them never opens one of them instead.
  */
 @Composable
 fun EditModeBar(
@@ -40,12 +44,18 @@ fun EditModeBar(
     onWidgets: () -> Unit,
     onSettings: () -> Unit,
     modifier: Modifier = Modifier,
+    enabled: Boolean = true,
 ) {
-    Row(modifier.padding(start = 8.dp, end = 8.dp, top = 4.dp), verticalAlignment = Alignment.Top) {
-        EditButton(R.drawable.ic_edit_wallpaper, R.string.edit_wallpaper, onWallpaper)
-        EditButton(R.drawable.ic_edit_themes, R.string.edit_themes, onThemes)
-        EditButton(R.drawable.ic_edit_widgets, R.string.edit_widgets, onWidgets)
-        EditButton(R.drawable.ic_edit_settings, R.string.edit_settings, onSettings)
+    Row(
+        modifier
+            .then(if (enabled) Modifier else Modifier.clearAndSetSemantics { })
+            .padding(start = 8.dp, end = 8.dp, top = 4.dp),
+        verticalAlignment = Alignment.Top,
+    ) {
+        EditButton(R.drawable.ic_edit_wallpaper, R.string.edit_wallpaper, enabled, onWallpaper)
+        EditButton(R.drawable.ic_edit_themes, R.string.edit_themes, enabled, onThemes)
+        EditButton(R.drawable.ic_edit_widgets, R.string.edit_widgets, enabled, onWidgets)
+        EditButton(R.drawable.ic_edit_settings, R.string.edit_settings, enabled, onSettings)
     }
 }
 
@@ -53,13 +63,13 @@ fun EditModeBar(
 private val EditLabelStyle = HomeLabelStyle.copy(lineHeight = (HomeDimens.LabelLineHeight.value / HomeDimens.LabelFontSize.value).em)
 
 @Composable
-private fun RowScope.EditButton(@DrawableRes icon: Int, @StringRes label: Int, onClick: () -> Unit) {
+private fun RowScope.EditButton(@DrawableRes icon: Int, @StringRes label: Int, enabled: Boolean, onClick: () -> Unit) {
     Column(
         horizontalAlignment = Alignment.CenterHorizontally,
         modifier = Modifier
             .weight(1f)
             .clip(RoundedCornerShape(16.dp))
-            .clickable(role = Role.Button, onClick = onClick)
+            .clickable(enabled = enabled, role = Role.Button, onClick = onClick)
             .padding(horizontal = 2.dp, vertical = 8.dp),
     ) {
         Image(painterResource(icon), contentDescription = null, modifier = Modifier.size(26.dp))

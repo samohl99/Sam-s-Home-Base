@@ -17,6 +17,8 @@ import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.material3.Icon
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.ReadOnlyComposable
+import androidx.compose.runtime.compositionLocalOf
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -77,7 +79,10 @@ object HomeDimens {
     val BadgeColor = Color(0xFFF26B3A)
 }
 
-/** White label with a soft shadow, readable on any wallpaper. */
+/**
+ * White label with a soft shadow: the home screen's, except on a light wallpaper, where its own
+ * pages use [HomeLabelStyleDark] (see [homeLabelStyle]).
+ */
 val HomeLabelStyle = TextStyle(
     color = Color.White,
     fontSize = HomeDimens.LabelFontSize,
@@ -85,6 +90,30 @@ val HomeLabelStyle = TextStyle(
     textAlign = TextAlign.Center,
     shadow = Shadow(color = Color.Black.copy(alpha = 0.6f), offset = Offset(0f, 1f), blurRadius = 4f),
 )
+
+/** The dark grey One UI 8 draws the home screen's labels and page dots in on a light wallpaper. */
+val HomeDarkTextColor = Color(0xFF2A2A2A)
+
+/** [HomeLabelStyle] for a light wallpaper ([LocalHomeDarkText]): dark grey, no shadow. */
+val HomeLabelStyleDark = HomeLabelStyle.copy(color = HomeDarkTextColor, shadow = null)
+
+/**
+ * Whether the home pages' own text and dots are dark: the wallpaper is light (it says dark text
+ * suits it) and nothing over it darkens it (see [com.homebase.launcher.ui.homeDarkText]). Set by
+ * the home screen around its pages, dots and dock only: the Apps screen, folders and sheets keep
+ * their own colours, and so do the ring labels, which partly sit over the planet art.
+ */
+val LocalHomeDarkText = compositionLocalOf { false }
+
+/** The label style for a home page item: [HomeLabelStyleDark] on a light wallpaper, else [HomeLabelStyle]. */
+@Composable
+@ReadOnlyComposable
+fun homeLabelStyle(): TextStyle = if (LocalHomeDarkText.current) HomeLabelStyleDark else HomeLabelStyle
+
+/** The colour of the home pages' own hints and controls: [HomeDarkTextColor] on a light wallpaper, else white. */
+@Composable
+@ReadOnlyComposable
+fun homeContentColor(): Color = if (LocalHomeDarkText.current) HomeDarkTextColor else Color.White
 
 /** Greyscale, for apps that can't be opened right now ([AppEntry.paused]), as One UI and Launcher3 draw them. */
 val PausedIconFilter: ColorFilter = ColorFilter.colorMatrix(ColorMatrix().apply { setToSaturation(0f) })

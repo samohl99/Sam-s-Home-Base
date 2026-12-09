@@ -1,16 +1,22 @@
 package com.homebase.launcher.ui.home
 
+import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.animation.core.tween
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.BoxScope
 import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.RowScope
 import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.SideEffect
+import androidx.compose.runtime.getValue
 import androidx.compose.runtime.key
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -55,7 +61,9 @@ import com.homebase.launcher.ui.dnd.rememberDropTarget
  * app removed or uninstalled) leaves no gap and no placeholder. [apps] keeps every slot, though:
  * while something is dragged ([dnd]) each slot shows, empty ones blank, so an app can be dropped
  * into any of them. Onto another dock app swaps the two, onto an app from elsewhere on Home takes
- * its slot; an app from the Apps screen goes into an empty slot only.
+ * its slot; an app from the Apps screen goes into an empty slot only. The dock re-spaces smoothly
+ * whenever a slot opens or closes (a drag starting or ending, an app leaving or arriving), never
+ * with a jump: every slot stays composed and only its share of the width changes.
  *
  * Without dragging, an empty slot is filled through TalkBack: while one is empty, the dock's apps
  * offer "Add app to dock", which calls [onEmptySlotClick] with the first empty slot.
@@ -98,48 +106,47 @@ fun Dock(
 
     Row(modifier.dropTarget(target).padding(horizontal = DockSidePadding), verticalAlignment = Alignment.CenterVertically) {
         apps.forEachIndexed { slot, app ->
-            if (app != null || allSlots) {
-                key(slot) {
-                    Box(
-                        Modifier
-                            .weight(1f)
-                            .fillMaxHeight()
-                            .onGloballyPositioned { target.slot(slot, it) },
-                        contentAlignment = Alignment.Center,
-                    ) {
-                        if (hovered == slot) SlotHighlight()
-                        if (app != null) {
-                            // The app being dragged out leaves its slot empty.
-                            val lifted = session?.source == ItemSource.Dock(slot)
-                            AppIcon(
-                                app = app,
-                                onClick = { bounds ->
-                                    if (selection != null) selection.toggle(app.key, ItemSource.Dock(slot)) else onClick(app, bounds)
-                                },
-                                onLongClick = { bounds -> onLongClick(slot, app, bounds) },
-                                showLabel = false,
-                                badge = badgeFor(app),
-                                badgeStyle = badgeStyle,
-                                selected = selection?.isSelected(app.key, ItemSource.Dock(slot)),
-                                modifier = addApp.then(if (lifted) Modifier.graphicsLayer { alpha = 0f } else Modifier),
-                            )
-                        }
+            key(slot) {
+                // A blank slot shows (and takes width) only while something is dragged.
+                DockCell(open = app != null || allSlots, onMoved = { target.slot(slot, it) }, dnd = dnd) { shown ->
+                    if (hovered == slot) SlotHighlight()
+                    if (app != null) {
+                        // The app being dragged out leaves its slot empty.
+                        val lifted = session?.source == ItemSource.Dock(slot)
+                        AppIcon(
+                            app = app,
+                            onClick = { bounds ->
+                                if (selection != null) selection.toggle(app.key, ItemSource.Dock(slot)) else onClick(app, bounds)
+                            },
+                            onLongClick = { bounds -> onLongClick(slot, app, bounds) },
+                            showLabel = false,
+                            badge = badgeFor(app),
+                            badgeStyle = badgeStyle,
+                            selected = selection?.isSelected(app.key, ItemSource.Dock(slot)),
+                            // An app put into a closed slot (not by dragging) fades in as the slot opens.
+                            modifier = addApp.then(Modifier.graphicsLayer { alpha = if (lifted) 0f else shown() }),
+                        )
                     }
                 }
             }
         }
-        if (!allSlots && apps.isNotEmpty() && apps.all { it == null }) {
-            // Nothing in the dock: nothing to see, but TalkBack can still add an app.
-            Box(
-                Modifier
-                    .weight(1f)
-                    .fillMaxHeight()
-                    .semantics {
-                        contentDescription = addLabel
-                        role = Role.Button
-                        onClick { onEmptySlotClick(0); true }
-                    },
-            )
+        // Nothing in the dock: nothing to see, but TalkBack can still add an app. It makes way
+        // smoothly too (for the Apps button) when the slots open for a drag.
+        val noApps = !allSlots && apps.isNotEmpty() && apps.all { it == null }
+        key(EmptyDockKey) {
+            DockCell(open = noApps) {
+                if (noApps) {
+                    Box(
+                        Modifier
+                            .fillMaxSize()
+                            .semantics {
+                                contentDescription = addLabel
+                                role = Role.Button
+                                onClick { onEmptySlotClick(0); true }
+                            },
+                    )
+                }
+            }
         }
         if (onAppsButton != null) {
             Box(Modifier.weight(1f).fillMaxHeight(), contentAlignment = Alignment.Center) {
@@ -148,6 +155,47 @@ fun Dock(
         }
     }
 }
+
+/**
+ * One cell of the dock's row: an equal share of the width while [open], none while closed, and in
+ * between for [DockRespaceMillis] as it opens or closes, so the other cells glide aside instead of
+ * jumping. [content] gets how open the cell is (0 to 1; read it while drawing). [onMoved] gets the
+ * cell's coordinates whenever it moves; while it moves under something being dragged ([dnd]), what
+ * the finger is over is worked out again.
+ */
+@Composable
+private fun RowScope.DockCell(
+    open: Boolean,
+    onMoved: (LayoutCoordinates) -> Unit = {},
+    dnd: DragController? = null,
+    content: @Composable BoxScope.(shown: () -> Float) -> Unit,
+) {
+    val target = if (open) 1f else 0f
+    val share by animateFloatAsState(target, tween(DockRespaceMillis), label = "dockCell")
+    val moving = share != target
+    Box(
+        Modifier
+            // A closed cell takes no width at all; a weight has to stay above zero.
+            .then(if (share > 0f) Modifier.weight(share.coerceAtLeast(MinCellShare)) else Modifier.width(0.dp))
+            .fillMaxHeight()
+            .onGloballyPositioned { c ->
+                onMoved(c)
+                if (moving) dnd?.targetsMoved()
+            },
+        contentAlignment = Alignment.Center,
+    ) {
+        content { share }
+    }
+}
+
+/** How long the dock takes to re-space its apps as a slot opens or closes. */
+internal const val DockRespaceMillis = 250
+
+/** The smallest share of the width a cell takes while it opens or closes (a weight has to stay above zero). */
+private const val MinCellShare = 0.001f
+
+/** The key of the cell that stands in for an empty dock (after the slots' keys, 0 until the slot count). */
+private const val EmptyDockKey = -1
 
 /**
  * One UI's Apps button: a frosted icon-sized tile with a 3 x 3 grid of dots, no label (like the
