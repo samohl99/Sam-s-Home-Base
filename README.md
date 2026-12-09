@@ -275,8 +275,9 @@ One row per test class.
 | `WidgetCatalogTest` | Which widgets the picker shows, and how it groups, sorts and searches them |
 | `WidgetSizesTest` | Widget cell maths on the 4 x 6 grid page |
 | `WidgetHostManagerTest` | Adding a widget: binding (or the system's "allow widgets" dialog), its setup screen, the result coming back (also after the process died), and freeing ids nothing uses |
-| `LauncherAppWidgetHostViewTest` | A widget's own long press and list detection |
-| `HostedWidgetAccessibilityTest` | A placed widget is one item for TalkBack, Switch Access and Voice Access, named after the widget, whose long press and "Widget options" open its menu |
+| `LauncherAppWidgetHostViewTest` | A widget's own long press and list detection; its screen-reader name and "Widget options" action |
+| `HostedWidgetAccessibilityTest` | A placed widget's view is one item for TalkBack, Switch Access and Voice Access, named after the widget and found by touch too, whose "Widget options" action opens its menu |
+| `WidgetLongPressAfterMoveTest` | A widget still opens its menu (long press and TalkBack action) after it moves to another page: a page before it removed, or dragged to an earlier page |
 | `UnreadableLayoutCleanupTest` | Unused widget ids are freed, but never while part of the saved layout couldn't be read |
 | `PinRequestActivityTest` | Other apps' **Añadir a pantalla Inicio** end to end: the card shows the item and **Añadir** saves it before accepting; Cancelar, a withdrawn request or a refused bind leave nothing behind |
 | `PinRequestCardTest` | The **Añadir a pantalla Inicio** card: shortcut and widget previews, both buttons, a tap outside cancelling; in Spanish, light and dark |

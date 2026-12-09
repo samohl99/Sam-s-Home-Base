@@ -54,6 +54,10 @@ android {
                 "local.properties: set ${missing.joinToString { "homebase.signing.$it" }} as well, or remove every homebase.signing entry"
             }
             val store = rootProject.file(signingKey.getValue("storeFile"))
+            // This repository is public: a key inside it is one `git add .` away from being published.
+            check(!store.canonicalFile.startsWith(rootProject.projectDir.canonicalFile)) {
+                "local.properties: homebase.signing.storeFile is inside the project; keep the signing key outside this public repository"
+            }
             check(store.isFile) { "local.properties: homebase.signing.storeFile points at $store, which isn't there" }
             create("homeBase") {
                 storeFile = store

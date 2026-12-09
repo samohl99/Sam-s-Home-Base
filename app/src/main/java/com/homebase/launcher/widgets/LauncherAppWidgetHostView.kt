@@ -16,6 +16,7 @@ import android.widget.AdapterView
 import android.widget.RemoteViews
 import android.widget.ScrollView
 import android.widget.TextView
+import androidx.core.view.ViewCompat
 import com.homebase.launcher.R
 import kotlin.math.hypot
 
@@ -28,6 +29,8 @@ import kotlin.math.hypot
  * - Knows whether the widget holds a vertically scrolling list ([isScrollable]), so the home
  *   screen lets vertical drags scroll it instead of opening the app drawer.
  * - Tells the provider its size in dp ([updateSizeDp]) only when it changes.
+ * - Is the widget's one screen-reader item: named after the widget, with the widget's menu as an
+ *   action ([setMenuAction]), and the widget's own texts and buttons read inside it.
  */
 class LauncherAppWidgetHostView(context: Context) : AppWidgetHostView(context) {
 
@@ -46,16 +49,52 @@ class LauncherAppWidgetHostView(context: Context) : AppWidgetHostView(context) {
 
     private var lastSize: SizeF? = null
 
+    /** The menu action's owner (see [setMenuAction]) and its id among the view's actions. */
+    private var menuAction: (() -> Boolean)? = null
+    private var menuActionId = NO_ID
+
+    /** The name [nameForScreenReaders] gave the view last. */
+    private var ownName: CharSequence? = null
+
     init {
         // Our own long-press handling replaces the framework's focus highlight and long click.
         isLongClickable = false
         defaultFocusHighlightEnabled = false
-        // The framework names this view after the widget (setAppWidget sets its content
-        // description), which would make it a second screen-reader stop with that name and no
-        // actions. HostedWidget's node is the widget's one named item, so this view stays out of
-        // the accessibility tree. NO, not NO_HIDE_DESCENDANTS: the widget's own texts and buttons
-        // are still read. Set before setAppWidget, so a description can't make it important again.
-        importantForAccessibility = IMPORTANT_FOR_ACCESSIBILITY_NO
+        // Left important for accessibility (its name makes it so): TalkBack must find the widget by
+        // touch too, also over a picture or a blank part of it. Not clickable, so TalkBack still
+        // reads the widget's own texts and buttons one by one inside it.
+    }
+
+    /**
+     * Names the widget for screen readers ("Reloj digital"), unless the system already has: the
+     * framework's name from setAppWidget stays (it also says when the widget's app is paused).
+     */
+    fun nameForScreenReaders(name: CharSequence) {
+        val current = contentDescription
+        if (current.isNullOrBlank() || current == ownName) {
+            ownName = name
+            contentDescription = name
+        }
+    }
+
+    /**
+     * Offers the widget's menu to screen readers and switch users as an action named [label]
+     * ("Widget options"), which runs [action] (true when the menu opened). The view moves between
+     * places on the home screen, and a new place sets its action before the old one lets go, so
+     * [clearMenuAction] only takes off the action it is given.
+     */
+    fun setMenuAction(label: CharSequence, action: () -> Boolean) {
+        if (menuActionId != NO_ID) ViewCompat.removeAccessibilityAction(this, menuActionId)
+        menuAction = action
+        menuActionId = ViewCompat.addAccessibilityAction(this, label) { _, _ -> menuAction?.invoke() ?: false }
+    }
+
+    /** Takes the menu action off, if [action] is still the one set (see [setMenuAction]). */
+    fun clearMenuAction(action: () -> Boolean) {
+        if (menuAction !== action) return
+        menuAction = null
+        if (menuActionId != NO_ID) ViewCompat.removeAccessibilityAction(this, menuActionId)
+        menuActionId = NO_ID
     }
 
     override fun onInterceptTouchEvent(ev: MotionEvent): Boolean {
@@ -63,7 +102,7 @@ class LauncherAppWidgetHostView(context: Context) : AppWidgetHostView(context) {
         return longPress.hasPerformedLongPress
     }
 
-    @SuppressLint("ClickableViewAccessibility") // screen readers long-press the widget's own node instead (HostedWidget)
+    @SuppressLint("ClickableViewAccessibility") // screen readers open the menu through its action (setMenuAction)
     override fun onTouchEvent(ev: MotionEvent): Boolean {
         longPress.onTouchEvent(ev)
         // Keep receiving this touch so a release cancels the pending long press.

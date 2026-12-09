@@ -30,11 +30,6 @@ import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.res.stringResource
-import androidx.compose.ui.semantics.CustomAccessibilityAction
-import androidx.compose.ui.semantics.contentDescription
-import androidx.compose.ui.semantics.customActions
-import androidx.compose.ui.semantics.onLongClick
-import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.unit.IntSize
 import androidx.compose.ui.viewinterop.AndroidView
 import com.homebase.launcher.R
@@ -53,8 +48,9 @@ import kotlinx.coroutines.withContext
  * any other widget still opens the app drawer. In edit mode the widget's own views get no touches:
  * a tap leaves edit mode and a long press opens the menu.
  *
- * Screen readers and switch users get the widget as one item named after it, whose long press (and
- * "Widget options" action) opens the menu, followed by the widget's own texts and buttons.
+ * Screen readers and switch users get the widget's view as one item named after it, by swiping and
+ * by touch, whose "Widget options" action opens the menu; the widget's own texts and buttons are
+ * read inside it. TalkBack's double tap and hold long-presses the view itself (the menu too).
  *
  * [onLongPress] gets this box's bounds in window coordinates.
  */
@@ -90,25 +86,23 @@ internal fun HostedWidget(
 
     val menuLabel = stringResource(R.string.widgets_menu_options)
     val label = widgetLabel(host, appWidgetId, view) ?: stringResource(R.string.widgets_a11y_unnamed)
+    // What this place sets on the widget's view. The view is shared: when the widget moves (its
+    // page closes up after a page before it goes, or it's dragged to another page) the new place
+    // takes the view before the old one lets go, so each place clears only what it set itself.
+    val viewLongPress: () -> Unit = remember(touch, claims, ui, haptics) {
+        {
+            // The rest of this touch is the menu's: no app drawer if the finger then moves.
+            touch.pointer?.let(claims::claimVertical)
+            longPress()
+        }
+    }
+    val menuAction: () -> Boolean = remember(touch, ui, haptics) { { longPress() } }
     Box(
         modifier
             .onGloballyPositioned { touch.coordinates = it }
             .onSizeChanged { size = it }
             .pointerInput(view, claims) { claimTouches(claims, view, touch) },
     ) {
-        // The widget itself for TalkBack, Switch Access and Voice Access: its name, and its menu as
-        // the long press and as an action. Under the widget's view (first in reading order, no
-        // touches of its own), so the widget's own texts and buttons are still read after it. The
-        // widget's view itself is no stop of its own (see LauncherAppWidgetHostView).
-        Box(
-            Modifier
-                .matchParentSize()
-                .semantics {
-                    contentDescription = label
-                    onLongClick(label = menuLabel) { longPress() }
-                    customActions = listOf(CustomAccessibilityAction(menuLabel) { longPress() })
-                },
-        )
         AndroidView(
             factory = {
                 // A cached view may still sit in a holder that is leaving the composition.
@@ -116,13 +110,15 @@ internal fun HostedWidget(
                 view
             },
             update = { v ->
-                v.onLongPress = {
-                    // The rest of this touch is the menu's: no app drawer if the finger then moves.
-                    touch.pointer?.let(claims::claimVertical)
-                    longPress()
-                }
+                v.onLongPress = viewLongPress
+                // The widget for TalkBack, Switch Access and Voice Access (see LauncherAppWidgetHostView).
+                v.nameForScreenReaders(label)
+                v.setMenuAction(menuLabel, menuAction)
             },
-            onRelease = { v -> v.onLongPress = null },
+            onRelease = { v ->
+                if (v.onLongPress === viewLongPress) v.onLongPress = null
+                v.clearMenuAction(menuAction)
+            },
             modifier = Modifier.fillMaxSize(),
         )
         if (ui.editMode) {
