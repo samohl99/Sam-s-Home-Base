@@ -15,6 +15,7 @@ import androidx.compose.ui.graphics.ImageBitmap
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.semantics.stateDescription
+import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.unit.Dp
 import com.homebase.launcher.R
 import com.homebase.launcher.ui.GridContent
@@ -60,6 +61,7 @@ fun PinnedShortcutItem(
     onLongClick: ((Rect) -> Unit)?,
     modifier: Modifier = Modifier,
     iconSize: Dp = HomeDimens.IconSize,
+    labelStyle: TextStyle = HomeLabelStyle,
 ) {
     val shortcut = content.shortcut
     val unavailable = stringResource(R.string.pin_shortcut_unavailable_state)
@@ -70,6 +72,7 @@ fun PinnedShortcutItem(
         // A turned-off shortcut says so; a paused app's shortcut says it's paused (LauncherItem).
         modifier = if (shortcut.enabled) modifier else modifier.semantics { stateDescription = unavailable },
         iconSize = iconSize,
+        labelStyle = labelStyle,
         paused = shortcut.enabled && content.app?.paused == true,
     ) {
         ShortcutIconImage(shortcut.icon, content.app?.icon, content.greyed, Modifier.size(iconSize))

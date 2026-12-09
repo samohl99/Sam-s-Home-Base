@@ -42,6 +42,22 @@ internal fun barIcons(
 }
 
 /**
+ * Whether the home pages draw their own text and dots dark grey (One UI 8 on a light wallpaper):
+ * when the wallpaper says dark text suits it ([wallpaperDarkText]) and nothing darkens what's
+ * behind them, i.e. exactly when the status bar's icons are dark on the home pages ([barIcons]).
+ * The Apps screen past half open (the pages have nearly faded by then), an open folder or sheet,
+ * or a dialog's scrim ([dimmed]) bring back the white labels. A long-press menu's light dim keeps
+ * them dark, as it keeps the status bar's icons: on a light wallpaper it stays light grey.
+ */
+internal fun homeDarkText(
+    wallpaperDarkText: Boolean,
+    drawerProgress: Float,
+    folderOpen: Boolean,
+    sheetOpen: Boolean,
+    dimmed: Boolean = false,
+): Boolean = barIcons(wallpaperDarkText, drawerProgress, folderOpen, sheetOpen, darkTheme = false, dimmed = dimmed).darkStatusBar
+
+/**
  * Keeps the window's system bar icons right for [ui] (see [barIcons]), changing them as the Apps
  * screen, a folder or a sheet opens and closes. [wallpaperDarkIcons] and [dimmed] are read as
  * state, so a change of wallpaper colours or a dialog showing applies at once.

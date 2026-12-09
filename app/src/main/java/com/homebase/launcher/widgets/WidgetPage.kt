@@ -65,8 +65,9 @@ import com.homebase.launcher.ui.WidgetMenuRequest
 import com.homebase.launcher.ui.WidgetTarget
 import com.homebase.launcher.ui.components.AppIcon
 import com.homebase.launcher.ui.components.HomeDimens
-import com.homebase.launcher.ui.components.HomeLabelStyle
 import com.homebase.launcher.ui.components.PinnedShortcutItem
+import com.homebase.launcher.ui.components.homeContentColor
+import com.homebase.launcher.ui.components.homeLabelStyle
 import com.homebase.launcher.ui.dnd.DragController
 import com.homebase.launcher.ui.dnd.DragItem
 import com.homebase.launcher.ui.dnd.DragSession
@@ -230,6 +231,9 @@ private fun GridCell(gi: GridItemUi, model: HomeModel, ui: HomeUiState, actions:
     val context = LocalContext.current
     val source = ItemSource.Grid(item.id)
     val selection = ui.selection?.takeIf { it.surface == SelectSurface.HOME }
+    // Dark grey labels on a light wallpaper, like One UI (set here, not as the default: folders
+    // and the Apps screen keep theirs).
+    val labelStyle = homeLabelStyle()
     when (val content = gi.content) {
         is GridContent.App -> AppIcon(
             app = content.app,
@@ -246,6 +250,7 @@ private fun GridCell(gi: GridItemUi, model: HomeModel, ui: HomeUiState, actions:
                     ui.dnd.arm(DragItem.App(content.app), source, bounds, sourcePage = pagerPage)
                 }
             },
+            labelStyle = labelStyle,
             badge = model.badgeFor(content.app),
             badgeStyle = model.settings.badgeStyle,
             selected = selection?.isSelected(content.app.key, source),
@@ -264,6 +269,7 @@ private fun GridCell(gi: GridItemUi, model: HomeModel, ui: HomeUiState, actions:
                     ui.dnd.arm(DragItem.Folder(content.folder), source, bounds, sourcePage = pagerPage)
                 }
             },
+            labelStyle = labelStyle,
             badge = model.badgeFor(content.folder),
             badgeStyle = model.settings.badgeStyle,
             modifier = Modifier.fillMaxSize().wrapContentSize(Alignment.Center),
@@ -295,6 +301,7 @@ private fun GridCell(gi: GridItemUi, model: HomeModel, ui: HomeUiState, actions:
                         ui.dnd.arm(DragItem.Shortcut(content), source, bounds, sourcePage = pagerPage)
                     }
                 },
+                labelStyle = labelStyle,
                 modifier = Modifier.fillMaxSize().wrapContentSize(Alignment.Center),
             )
         }
@@ -413,9 +420,13 @@ internal class CoordinatesRef {
     var coordinates: LayoutCoordinates? = null
 }
 
-/** One UI-style hint on an empty widget page. Its long press plays the long-press haptic (combinedClickable's default). */
+/**
+ * One UI-style hint on an empty widget page: white, or dark grey on a light wallpaper. Its long
+ * press plays the long-press haptic (combinedClickable's default).
+ */
 @Composable
 private fun EmptyPageHint(onClick: () -> Unit, onLongClick: () -> Unit, modifier: Modifier = Modifier) {
+    val color = homeContentColor()
     Column(
         horizontalAlignment = Alignment.CenterHorizontally,
         verticalArrangement = Arrangement.spacedBy(10.dp),
@@ -433,12 +444,12 @@ private fun EmptyPageHint(onClick: () -> Unit, onLongClick: () -> Unit, modifier
         Image(
             painterResource(R.drawable.ic_widget_add_widgets),
             contentDescription = null,
-            colorFilter = ColorFilter.tint(Color.White.copy(alpha = 0.85f)),
+            colorFilter = ColorFilter.tint(color.copy(alpha = 0.85f)),
             modifier = Modifier.size(36.dp),
         )
         Text(
             text = stringResource(R.string.widgets_page_empty),
-            style = HomeLabelStyle.copy(fontSize = 15.sp, lineHeight = 20.sp, color = Color.White.copy(alpha = 0.92f)),
+            style = homeLabelStyle().copy(fontSize = 15.sp, lineHeight = 20.sp, color = color.copy(alpha = 0.92f)),
             textAlign = TextAlign.Center,
         )
     }

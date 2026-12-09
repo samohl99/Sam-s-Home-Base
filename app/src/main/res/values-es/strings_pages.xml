@@ -1,4 +1,10 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
     <string name="home_add_page">Añadir página</string>
+
+    <string name="home_remove_page">Eliminar página</string>
+    <string name="home_remove_page_title">¿Eliminar página?</string>
+    <string name="home_remove_page_message">Se eliminarán los elementos de esta página.</string>
+    <string name="home_remove_page_cancel">Cancelar</string>
+    <string name="home_remove_page_confirm">Eliminar</string>
 </resources>

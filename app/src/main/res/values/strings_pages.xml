@@ -2,4 +2,12 @@
 <resources>
     <!-- Edit mode's last home page: adds an empty page after the last one (One UI's "+" page). -->
     <string name="home_add_page">Add page</string>
+
+    <!-- Edit mode's trash button above a home grid page (TalkBack label), and the question it asks
+         first when the page has something on it. -->
+    <string name="home_remove_page">Remove page</string>
+    <string name="home_remove_page_title">Remove page?</string>
+    <string name="home_remove_page_message">The items on this page will be removed.</string>
+    <string name="home_remove_page_cancel">Cancel</string>
+    <string name="home_remove_page_confirm">Remove</string>
 </resources>

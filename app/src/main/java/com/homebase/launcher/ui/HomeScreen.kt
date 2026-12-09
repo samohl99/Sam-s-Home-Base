@@ -32,15 +32,19 @@ import androidx.compose.foundation.pager.rememberPagerState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.Icon
+import androidx.compose.material3.IconButton
+import androidx.compose.material3.IconButtonDefaults
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.DisposableEffect
+import androidx.compose.runtime.Immutable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.SideEffect
 import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableIntStateOf
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.rememberUpdatedState
@@ -68,14 +72,18 @@ import androidx.compose.ui.platform.LocalLayoutDirection
 import androidx.compose.ui.platform.LocalView
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.semantics.CustomAccessibilityAction
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.LiveRegionMode
 import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.customActions
 import androidx.compose.ui.semantics.liveRegion
+import androidx.compose.ui.semantics.onLongClick
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.unit.Constraints
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.zIndex
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.compose.LifecycleEventEffect
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
@@ -93,6 +101,8 @@ import com.homebase.launcher.data.HomeLayout
 import com.homebase.launcher.settings.OneUiDialog
 import com.homebase.launcher.settings.OneUiTheme
 import com.homebase.launcher.ui.components.HomeDimens
+import com.homebase.launcher.ui.components.LocalHomeDarkText
+import com.homebase.launcher.ui.components.homeContentColor
 import com.homebase.launcher.ui.dnd.DragBarHeight
 import com.homebase.launcher.ui.dnd.DragController
 import com.homebase.launcher.ui.dnd.DragItem
@@ -197,6 +207,13 @@ fun HomeScreen(
         }
     }
 
+    // Something opening on top (an app, the uninstall dialog, a call) ends a drag at once, as in
+    // Launcher3, so nothing can race the cancel. A drop already made stays made: during its
+    // landing, cancel only ends the animation.
+    LifecycleEventEffect(Lifecycle.Event.ON_PAUSE) {
+        ui.dnd.cancel()
+    }
+
     // Coming back from an app shows the home pages, not the drawer, a menu or selection mode.
     LifecycleEventEffect(Lifecycle.Event.ON_STOP) {
         ui.dnd.cancel()
@@ -213,10 +230,16 @@ fun HomeScreen(
     }
 
     val currentAsk by rememberUpdatedState(askBadgeAccess)
-    SystemBars(ui, wallpaperDarkIcons, dimmed = { currentAsk })
 
     Box(Modifier.fillMaxSize()) {
-        HomeScreenContent(model = model, ui = ui, pagerState = pagerState, actions = actions)
+        HomeScreenContent(
+            model = model,
+            ui = ui,
+            pagerState = pagerState,
+            actions = actions,
+            wallpaperDarkIcons = wallpaperDarkIcons,
+            dimmed = { currentAsk },
+        )
         if (askBadgeAccess) BadgeAccessPrompt(onAllow = onAllowBadgeAccess, onDismiss = onDismissBadgeAccess)
     }
 }
@@ -241,9 +264,36 @@ internal fun BadgeAccessPrompt(onAllow: () -> Unit, onDismiss: () -> Unit) {
     }
 }
 
+/** Edit mode asked "Remove page?" for grid page [gridPage], which held the items [itemIds] then. */
+@Immutable
+internal data class RemovePageAsk(val gridPage: Int, val itemIds: Set<String>)
+
+/**
+ * One UI's "Remove page?" for a home page with something on it (edit mode's trash): "Remove"
+ * ([onConfirm]) takes the page away with everything on it; "Cancel" ([onDismiss]), back or a tap
+ * outside keeps it.
+ */
+@Composable
+private fun RemovePageDialog(onDismiss: () -> Unit, onConfirm: () -> Unit) {
+    OneUiTheme {
+        OneUiDialog(
+            title = stringResource(R.string.home_remove_page_title),
+            message = stringResource(R.string.home_remove_page_message),
+            dismissText = stringResource(R.string.home_remove_page_cancel),
+            confirmText = stringResource(R.string.home_remove_page_confirm),
+            onDismiss = onDismiss,
+            onConfirm = onConfirm,
+        )
+    }
+}
+
 /**
  * The whole home screen for a [model]: pages, dots, dock, edit mode, the app drawer and every
  * menu, folder and sheet on top. Stateless apart from [ui], so tests can drive it with fakes.
+ *
+ * [wallpaperDarkIcons] (read as state) says the wallpaper is light: the system bar icons turn
+ * dark ([SystemBars]), and so do the home pages' labels, page dots and hints while nothing darkens
+ * the wallpaper ([homeDarkText]). [dimmed] says a dialog's scrim covers the screen from outside.
  */
 @Composable
 internal fun HomeScreenContent(
@@ -257,8 +307,36 @@ internal fun HomeScreenContent(
     widgetPage: (@Composable (gridPage: Int) -> Unit)? = null,
     /** Double tap to turn off screen: turns it off, or returns false when that isn't allowed yet. */
     lockScreen: () -> Boolean = ScreenLockService::lock,
+    wallpaperDarkIcons: () -> Boolean = { false },
+    dimmed: () -> Boolean = { false },
 ) {
     val scope = rememberCoroutineScope()
+
+    // Edit mode's "Remove page?" for a grid page with something on it, or null. It goes when edit
+    // mode ends (back, Home, a tap on empty space).
+    var removePageAsked by remember { mutableStateOf<RemovePageAsk?>(null) }
+    LaunchedEffect(ui) {
+        snapshotFlow { ui.editMode }.collect { editing -> if (!editing) removePageAsked = null }
+    }
+    val asking = removePageAsked?.takeIf { ui.editMode }
+
+    // The wallpaper's choice of dark or light icons and text, and what darkens it: a dialog's scrim
+    // from outside ([dimmed]) or "Remove page?".
+    val currentWallpaperDark by rememberUpdatedState(wallpaperDarkIcons)
+    val currentDimmed by rememberUpdatedState(dimmed)
+    val anyDim: () -> Boolean = remember { { currentDimmed() || removePageAsked != null } }
+    SystemBars(ui, wallpaperDarkIcons, dimmed = anyDim)
+    val darkText by remember(ui) {
+        derivedStateOf {
+            homeDarkText(
+                wallpaperDarkText = currentWallpaperDark(),
+                drawerProgress = ui.drawer.progress,
+                folderOpen = ui.folder != null,
+                sheetOpen = ui.sheet != null,
+                dimmed = anyDim(),
+            )
+        }
+    }
 
     // A widget added from the picker landed on grid page `page` (maybe after its bind and setup
     // screens): like One UI, edit mode and the Apps screen close and the pages turn to show it.
@@ -339,10 +417,28 @@ internal fun HomeScreenContent(
         }
     }
 
-    // Under the Apps screen, an open folder or a sheet, the home pages are out of TalkBack's reach:
-    // what's on top is modal, as in One UI. Not under a long-press menu: the finger that opened it
-    // can still drag the item onto what's behind.
-    val covered by remember(ui) { derivedStateOf { ui.folder != null || ui.sheet != null || ui.drawer.isOpen } }
+    // Under the Apps screen, an open folder, a sheet or "Remove page?", the home pages are out of
+    // TalkBack's reach: what's on top is modal, as in One UI. Not under a long-press menu: the
+    // finger that opened it can still drag the item onto what's behind.
+    val covered by remember(ui) {
+        derivedStateOf { ui.folder != null || ui.sheet != null || ui.drawer.isOpen || removePageAsked != null }
+    }
+
+    // Edit mode's trash above grid page `page`: an empty page goes at once, one with something on
+    // it asks first (RemovePageDialog).
+    val onRemovePage: (Int) -> Unit = remember(ui) {
+        { page ->
+            val layout = currentModel.layout
+            val items = layout.gridItemsOn(page)
+            when {
+                !ui.editMode || ui.dnd.isActive -> Unit
+                items.isNotEmpty() -> removePageAsked = RemovePageAsk(page, items.mapTo(HashSet()) { it.id })
+                // An empty page added with "+": it was never saved, it just stops being shown.
+                page >= layout.gridPageCount -> ui.minGridPages = (ui.minGridPages - 1).coerceAtLeast(layout.gridPageCount)
+                else -> currentActions.removeGridPage(page)
+            }
+        }
+    }
 
     CompositionLocalProvider(LocalTouchClaims provides claims) {
         Box(
@@ -353,26 +449,31 @@ internal fun HomeScreenContent(
                 .dragAndDrop(dnd)
                 .homeGestures(claims, gestures),
         ) {
-            HomeContent(
-                model = model,
-                ui = ui,
-                pagerState = pagerState,
-                actions = actions,
-                widgetSlot = widgetSlot,
-                widgetPage = gridPage,
-                modifier = Modifier
-                    .fillMaxSize()
-                    .then(if (covered) Modifier.clearAndSetSemantics { } else Modifier)
-                    .graphicsLayer {
-                        // The home pages sink back and fade as the Apps screen comes up, gone by
-                        // 60 % so they don't show through its apps (One UI).
-                        val p = ui.drawer.progress
-                        alpha = (1f - p / 0.6f).coerceIn(0f, 1f)
-                        scaleX = 1f - 0.05f * p
-                        scaleY = 1f - 0.05f * p
-                    }
-                    .windowInsetsPadding(WindowInsets.systemBars),
-            )
+            // On a light wallpaper the pages' own labels, dots and hints are dark grey (One UI 8);
+            // the Apps screen, folders and sheets on top keep their own colours.
+            CompositionLocalProvider(LocalHomeDarkText provides darkText) {
+                HomeContent(
+                    model = model,
+                    ui = ui,
+                    pagerState = pagerState,
+                    actions = actions,
+                    widgetSlot = widgetSlot,
+                    widgetPage = gridPage,
+                    onRemovePage = onRemovePage,
+                    modifier = Modifier
+                        .fillMaxSize()
+                        .then(if (covered) Modifier.clearAndSetSemantics { } else Modifier)
+                        .graphicsLayer {
+                            // The home pages sink back and fade as the Apps screen comes up, gone by
+                            // 60 % so they don't show through its apps (One UI).
+                            val p = ui.drawer.progress
+                            alpha = (1f - p / 0.6f).coerceIn(0f, 1f)
+                            scaleX = 1f - 0.05f * p
+                            scaleY = 1f - 0.05f * p
+                        }
+                        .windowInsetsPadding(WindowInsets.systemBars),
+                )
+            }
 
             // Always composed: it draws nothing while closed and keeps its page for the next opening.
             AppDrawer(model, ui, actions, Modifier.fillMaxSize())
@@ -386,6 +487,17 @@ internal fun HomeScreenContent(
                 is SheetRequest.PickApp -> AppPickerSheet(sheet, model, ui, actions)
                 is SheetRequest.Widgets -> WidgetPicker(sheet, model, ui, actions)
                 null -> Unit
+            }
+            asking?.let { ask ->
+                RemovePageDialog(
+                    onDismiss = { removePageAsked = null },
+                    onConfirm = {
+                        removePageAsked = null
+                        // Where the page's items are now: the pages before it may have moved down meanwhile.
+                        val page = currentModel.layout.gridItems.firstOrNull { it.id in ask.itemIds }?.page
+                        if (page != null && ui.editMode) currentActions.removeGridPage(page)
+                    },
+                )
             }
             DragLayer(dnd, Modifier.fillMaxSize())
         }
@@ -459,7 +571,10 @@ private fun landedItem(session: DragSession?, old: HomeLayout): (GridItem) -> Bo
     return { item -> item.ref == ref && old.gridItems.none { it.id == item.id } }
 }
 
-/** Home pages, page dots and the dock (or the edit-mode buttons). */
+/**
+ * Home pages, page dots and the dock (or the edit-mode buttons). In edit mode a trash above each
+ * grid page that can go calls [onRemovePage] with that grid page.
+ */
 @Composable
 internal fun HomeContent(
     model: HomeModel,
@@ -469,6 +584,7 @@ internal fun HomeContent(
     modifier: Modifier = Modifier,
     widgetSlot: @Composable (Modifier) -> Unit,
     widgetPage: @Composable (gridPage: Int) -> Unit,
+    onRemovePage: (gridPage: Int) -> Unit = {},
 ) {
     val edit by animateFloatAsState(if (ui.editMode) 1f else 0f, tween(300), label = "edit")
     // The animated value is read only in draw lambdas; composition follows just these (not every frame).
@@ -539,6 +655,14 @@ internal fun HomeContent(
             addPageAt = if (addPage) HomePages.pagerPageOf(gridPages) else null,
             // "+": an empty page after the last one (shown until edit mode ends, kept once it holds something).
             onAddPage = { ui.minGridPages = HomePages.gridPages(model.layout, ui) + 1 },
+            // The trash: on a page with something on it (unless the layout is locked) or an empty
+            // page added with "+". Not on the first grid page while it's the only one and empty.
+            removablePage = { page ->
+                val layout = model.layout
+                if (page >= layout.gridPageCount) page < ui.minGridPages else !model.settings.lockLayout && layout.gridItemsOn(page).isNotEmpty()
+            },
+            pageControls = ui.editMode && !ui.dnd.isActive,
+            onRemovePage = onRemovePage,
             dnd = ui.dnd,
             selection = selection,
             modifier = Modifier
@@ -566,7 +690,7 @@ internal fun HomeContent(
                     flingBehavior = PagerDefaults.flingBehavior(pagerState),
                 ),
         ) {
-            HomePageDots(pagerState, addPage, Modifier.fillMaxWidth().height(PageIndicatorHeight))
+            HomePageDots(pagerState, addPage, ui, actions, openApps, Modifier.fillMaxWidth().height(PageIndicatorHeight))
             Box(Modifier.fillMaxWidth().height(DockHeight)) {
                 if (showDock) {
                     Dock(
@@ -576,7 +700,12 @@ internal fun HomeContent(
                         onClick = ::open,
                         onLongClick = { slot, app, bounds -> menu(app, bounds, ItemSource.Dock(slot), page = null) },
                         onEmptySlotClick = { slot -> ui.sheet = SheetRequest.PickApp(PickPurpose.DockSlot(slot)) },
-                        modifier = Modifier.fillMaxSize().graphicsLayer { alpha = 1f - edit },
+                        modifier = Modifier
+                            // While edit mode's buttons fade out, the dock coming back is on top:
+                            // a quick tap on one of its apps opens the app, not a button.
+                            .zIndex(if (ui.editMode) 0f else 1f)
+                            .fillMaxSize()
+                            .graphicsLayer { alpha = 1f - edit },
                         dnd = ui.dnd,
                         // "Show Apps screen button on Home screen": opens the Apps screen.
                         onAppsButton = if (model.settings.showAppsButton) openApps else null,
@@ -584,14 +713,34 @@ internal fun HomeContent(
                     )
                 }
                 if (showBar) {
+                    // Only while in edit mode: fading out, the buttons take no taps and TalkBack
+                    // doesn't see them.
                     EditModeBar(
-                        onWallpaper = { ui.editMode = false; actions.openWallpaperPicker() },
-                        onThemes = { ui.editMode = false; actions.openThemes() },
+                        onWallpaper = {
+                            if (ui.editMode) {
+                                ui.editMode = false
+                                actions.openWallpaperPicker()
+                            }
+                        },
+                        onThemes = {
+                            if (ui.editMode) {
+                                ui.editMode = false
+                                actions.openThemes()
+                            }
+                        },
                         // Added widgets go on the grid page showing, if there's room there.
                         onWidgets = {
-                            ui.sheet = SheetRequest.Widgets(WidgetTarget.PAGE, gridPage = HomePages.gridPageOf(pagerState.currentPage))
+                            if (ui.editMode) {
+                                ui.sheet = SheetRequest.Widgets(WidgetTarget.PAGE, gridPage = HomePages.gridPageOf(pagerState.currentPage))
+                            }
                         },
-                        onSettings = { ui.editMode = false; actions.openHomeSettings() },
+                        onSettings = {
+                            if (ui.editMode) {
+                                ui.editMode = false
+                                actions.openHomeSettings()
+                            }
+                        },
+                        enabled = ui.editMode,
                         modifier = Modifier.fillMaxSize().graphicsLayer { alpha = edit },
                     )
                 }
@@ -603,15 +752,50 @@ internal fun HomeContent(
 /**
  * The page dots, with a "+" for edit mode's add page ([addPage]); TalkBack reads them as
  * "Page 1 of 3" (or "Add page" there) and says the new page when it changes.
+ *
+ * They are also TalkBack's way into what a long press or a swipe on empty space opens, which has
+ * nothing to focus (like Launcher3's home screen actions): while only the home pages show, their
+ * actions are "Edit Home screen" (also their long press), "Wallpaper and style", "Widgets",
+ * "Settings" and "Apps screen" ([openApps]).
  */
 @Composable
-private fun HomePageDots(pagerState: PagerState, addPage: Boolean, modifier: Modifier = Modifier) {
+private fun HomePageDots(
+    pagerState: PagerState,
+    addPage: Boolean,
+    ui: HomeUiState,
+    actions: HomeActions,
+    openApps: () -> Unit,
+    modifier: Modifier = Modifier,
+) {
     val count = pagerState.pageCount
     val pages = if (addPage) count - 1 else count
     val label = if (addPage && pagerState.currentPage >= pages) {
         stringResource(R.string.home_add_page)
     } else {
         stringResource(R.string.drawer_page, (pagerState.currentPage + 1).coerceAtMost(pages), pages)
+    }
+    val idle = ui.isHomeIdle && !ui.editMode
+    val editLabel = stringResource(R.string.home_edit_action)
+    val wallpaperLabel = stringResource(R.string.edit_wallpaper)
+    val widgetsLabel = stringResource(R.string.edit_widgets)
+    val settingsLabel = stringResource(R.string.edit_settings)
+    val appsLabel = stringResource(R.string.drawer_apps_screen)
+    val currentActions by rememberUpdatedState(actions)
+    val currentOpenApps by rememberUpdatedState(openApps)
+    // Each checks again when TalkBack runs it: only from the plain home pages.
+    val openEdit: () -> Boolean = remember(ui) { { ui.isHomeIdle.also { if (it) ui.editMode = true } } }
+    val homeActions = remember(ui, pagerState, editLabel, wallpaperLabel, widgetsLabel, settingsLabel, appsLabel) {
+        fun whenIdle(action: () -> Unit): Boolean = (ui.isHomeIdle && !ui.editMode).also { if (it) action() }
+        listOf(
+            CustomAccessibilityAction(editLabel, openEdit),
+            CustomAccessibilityAction(wallpaperLabel) { whenIdle { currentActions.openWallpaperPicker() } },
+            // Added widgets go on the grid page showing, if there's room there (as from edit mode).
+            CustomAccessibilityAction(widgetsLabel) {
+                whenIdle { ui.sheet = SheetRequest.Widgets(WidgetTarget.PAGE, gridPage = HomePages.gridPageOf(pagerState.currentPage)) }
+            },
+            CustomAccessibilityAction(settingsLabel) { whenIdle { currentActions.openHomeSettings() } },
+            CustomAccessibilityAction(appsLabel) { whenIdle { currentOpenApps() } },
+        )
     }
     PageIndicator(
         pagerState = pagerState,
@@ -620,6 +804,10 @@ private fun HomePageDots(pagerState: PagerState, addPage: Boolean, modifier: Mod
         modifier = modifier.semantics {
             contentDescription = label
             liveRegion = LiveRegionMode.Polite
+            if (idle) {
+                onLongClick(label = editLabel, action = openEdit)
+                customActions = homeActions
+            }
         },
     )
 }
@@ -627,7 +815,10 @@ private fun HomePageDots(pagerState: PagerState, addPage: Boolean, modifier: Mod
 /**
  * The home pages: two rings, then the grid pages ([widgetPage]), and at [addPageAt] edit mode's
  * "+" page. In edit mode ([editProgress] = 1) each page shrinks inside an outline with its
- * neighbours peeking in, like One UI.
+ * neighbours peeking in, like One UI, and above each grid page that can go ([removablePage]) is
+ * One UI's trash, which calls [onRemovePage] with that grid page. The trash fades in and out with
+ * edit mode and hides while something is dragged; it works only while [pageControls] (in edit
+ * mode, not while it fades out).
  */
 @Composable
 internal fun HomePager(
@@ -644,6 +835,9 @@ internal fun HomePager(
     widgetPage: @Composable (gridPage: Int) -> Unit = {},
     addPageAt: Int? = null,
     onAddPage: () -> Unit = {},
+    removablePage: (gridPage: Int) -> Boolean = { false },
+    pageControls: Boolean = false,
+    onRemovePage: (gridPage: Int) -> Unit = {},
     dnd: DragController? = null,
     /** Selection mode on Home: ring apps get check circles, and a tap ticks or unticks one. */
     selection: Selection? = null,
@@ -663,42 +857,91 @@ internal fun HomePager(
         userScrollEnabled = dnd?.isActive != true,
         modifier = modifier.onSizeChanged { fullWidth = it.width },
     ) { pageIndex ->
-        Box(
-            Modifier
-                .fillMaxSize()
-                .editModeScale(fullWidth = { fullWidth }),
-        ) {
-            val page = pages.firstOrNull { it.spec.id == pageIndex }
-            if (pageIndex == addPageAt) {
-                AddPage(onAddPage)
-            } else if (page != null) {
-                RingPage(
-                    page = page,
-                    onAppClick = onAppClick,
-                    onAppLongClick = { app, bounds -> onAppLongClick(page, app, bounds) },
-                    onFrontChanged = { app -> onFrontChanged(page, app) },
-                    badgeFor = badgeFor,
-                    badgeStyle = badgeStyle,
-                    widgetSlot = widgetSlot,
-                    dnd = dnd,
-                    pageIndex = pageIndex,
-                    selection = selection,
-                )
-            } else {
-                HomePages.gridPageOf(pageIndex)?.let { widgetPage(it) }
+        // A grid page (not a ring, not "+"): edit mode shows its trash above it.
+        val gridPage = HomePages.gridPageOf(pageIndex)?.takeIf { pageIndex != addPageAt }
+        Box(Modifier.fillMaxSize()) {
+            Box(
+                Modifier
+                    .fillMaxSize()
+                    .editModeScale(fullWidth = { fullWidth }),
+            ) {
+                val page = pages.firstOrNull { it.spec.id == pageIndex }
+                if (pageIndex == addPageAt) {
+                    AddPage(onAddPage)
+                } else if (page != null) {
+                    RingPage(
+                        page = page,
+                        onAppClick = onAppClick,
+                        onAppLongClick = { app, bounds -> onAppLongClick(page, app, bounds) },
+                        onFrontChanged = { app -> onFrontChanged(page, app) },
+                        badgeFor = badgeFor,
+                        badgeStyle = badgeStyle,
+                        widgetSlot = widgetSlot,
+                        dnd = dnd,
+                        pageIndex = pageIndex,
+                        selection = selection,
+                    )
+                } else if (gridPage != null) {
+                    widgetPage(gridPage)
+                }
+                if (outlined) {
+                    Box(
+                        Modifier
+                            .fillMaxSize()
+                            .padding(4.dp)
+                            .graphicsLayer { alpha = currentEditProgress() }
+                            .background(Color.White.copy(alpha = 0.08f), RoundedCornerShape(28.dp))
+                            .border(1.5.dp, Color.White.copy(alpha = 0.45f), RoundedCornerShape(28.dp)),
+                    )
+                }
             }
-            if (outlined) {
-                Box(
-                    Modifier
-                        .fillMaxSize()
-                        .padding(4.dp)
-                        .graphicsLayer { alpha = currentEditProgress() }
-                        .background(Color.White.copy(alpha = 0.08f), RoundedCornerShape(28.dp))
-                        .border(1.5.dp, Color.White.copy(alpha = 0.45f), RoundedCornerShape(28.dp)),
+            // Not while something is dragged (it would do nothing then).
+            if (outlined && gridPage != null && dnd?.isActive != true && removablePage(gridPage)) {
+                RemovePageButton(
+                    enabled = pageControls,
+                    onClick = { onRemovePage(gridPage) },
+                    modifier = Modifier
+                        .aboveEditPage(fullWidth = { fullWidth })
+                        .graphicsLayer { alpha = currentEditProgress() },
                 )
             }
         }
     }
+}
+
+/**
+ * One UI's trash above a page in edit mode ("Remove page"), centred in the space above the
+ * shrunken page; dark grey on a light wallpaper, like the page dots. Not [enabled] (edit mode
+ * ending, or something dragged) it takes no taps and TalkBack doesn't see it.
+ */
+@Composable
+private fun RemovePageButton(enabled: Boolean, onClick: () -> Unit, modifier: Modifier = Modifier) {
+    val label = stringResource(R.string.home_remove_page)
+    val tint = homeContentColor()
+    Box(modifier.then(if (enabled) Modifier else Modifier.clearAndSetSemantics { }), contentAlignment = Alignment.Center) {
+        IconButton(
+            onClick = { if (enabled) onClick() },
+            enabled = enabled,
+            colors = IconButtonDefaults.iconButtonColors(contentColor = tint, disabledContentColor = tint),
+        ) {
+            Icon(painterResource(R.drawable.ic_page_delete), contentDescription = label, modifier = Modifier.size(RemovePageIcon))
+        }
+    }
+}
+
+private val RemovePageIcon = 28.dp
+
+/**
+ * Lays the trash's row out over the space edit mode leaves above the shrunken page
+ * ([editModeScale] scales the page about its centre), as wide as the page; nothing while the
+ * page is full size.
+ */
+private fun Modifier.aboveEditPage(fullWidth: () -> Int): Modifier = layout { measurable, constraints ->
+    val full = fullWidth().coerceAtLeast(constraints.maxWidth)
+    val scale = if (full > 0) constraints.maxWidth.toFloat() / full else 1f
+    val above = (constraints.maxHeight * (1f - scale) / 2f).roundToInt().coerceAtLeast(0)
+    val placeable = measurable.measure(Constraints.fixed(constraints.maxWidth, above))
+    layout(constraints.maxWidth, above) { placeable.place(0, 0) }
 }
 
 /** Edit mode's last page: One UI's "+" that adds an empty page after the last one. */
