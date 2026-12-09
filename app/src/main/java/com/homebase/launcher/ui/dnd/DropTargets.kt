@@ -76,7 +76,8 @@ internal class BarTarget(val action: Hover) : DropTarget(PRIORITY_BAR) {
  * cells' pages, [gridPadding] its inner margin on the left and right, [cellHeight] a cell's height
  * (a cell's width is the rest of the grid's width over [columns]), [iconTop] and [iconSize] where
  * an app's icon is in its cell. [keys] are the apps it shows, in order, and [folderPage] the page
- * of cells showing.
+ * of cells showing; [pageMoving] says its pages are sliding to another (no cell is where it's
+ * drawn then, so nothing is dropped there: the app goes back to its own cell).
  */
 internal class FolderPanelTarget : DropTarget(PRIORITY_FOLDER) {
     var folderId: String = ""
@@ -89,6 +90,7 @@ internal class FolderPanelTarget : DropTarget(PRIORITY_FOLDER) {
     var iconTop = 0f
     var iconSize = 0f
     var folderPage: () -> Int = { 0 }
+    var pageMoving: () -> Boolean = { false }
 
     /** Whether the folder is open; while it closes, the panel takes nothing. */
     var isOpen: () -> Boolean = { true }
@@ -96,6 +98,7 @@ internal class FolderPanelTarget : DropTarget(PRIORITY_FOLDER) {
     override fun hoverAt(p: Offset, session: DragSession): Hover? {
         if (!isOpen()) return null
         if (!holds(session)) return Hover.Refuse(null)
+        if (pageMoving()) return Hover.Refuse(null)
         val index = indexAt(p) ?: return Hover.Refuse(null)
         return Hover.Drop(DropSpot.FolderPos(folderId, index))
     }

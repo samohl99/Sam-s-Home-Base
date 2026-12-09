@@ -46,6 +46,7 @@ import com.homebase.launcher.widgets.FakeWidgetHost
 import com.homebase.launcher.widgets.LocalWidgetHost
 import com.homebase.launcher.widgets.WidgetFixtures
 import java.time.Duration
+import kotlin.math.abs
 import kotlinx.coroutines.CoroutineScope
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
@@ -398,6 +399,33 @@ class DragAndDropTest {
         assertEquals(listOf(key(b[0]), key(b[1]), key(a[1])) + b.subList(2, 11).map { it.key }, ring(ringB))
         assertFalse(key(a[1]) in ring(ringA))
         assertEquals(1, pagerState.currentPage)
+    }
+
+    @Test
+    fun movingAwayFromTheEdgeWhileThePageTurns_neverLeavesThePagesBetweenTwo() {
+        show(LiveLayoutActions(ring2 = b.take(11)))
+        pressAndHold(ringIcon("A2"))
+        val edgeY = ringIcon("A1").y - 200f
+        compose.mainClock.autoAdvance = false
+        moveFinger(Offset(rootWidth - 10f, edgeY))
+        hold(DragController.EDGE_HOLD_MILLIS)
+        // A frame or two into the turn.
+        var frames = 0
+        while (!(pagerState.isScrollInProgress && abs(pagerState.currentPageOffsetFraction) > 0.02f) && frames++ < 10) {
+            compose.mainClock.advanceTimeByFrame()
+        }
+        assertTrue(pagerState.isScrollInProgress)
+        assertTrue(abs(pagerState.currentPageOffsetFraction) in 0.02f..0.49f)
+
+        // Back towards the middle as the page slides: the turn stops on a page, not between two.
+        moveFinger(Offset(rootWidth / 2f, edgeY), steps = 1)
+        compose.mainClock.autoAdvance = true
+        compose.waitForIdle()
+        assertFalse(pagerState.isScrollInProgress)
+        assertEquals(0f, pagerState.currentPageOffsetFraction, 0f)
+        assertNotNull(ui.dnd.session)
+        release()
+        assertEquals(0f, pagerState.currentPageOffsetFraction, 0f)
     }
 
     @Test

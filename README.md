@@ -242,12 +242,12 @@ One row per test class.
 
 | Test class | What it checks |
 | --- | --- |
-| `DragAndDropTest` | Drag and drop through the home screen: between the rings, the dock, an open folder and the grid pages, from the Apps screen, onto Eliminar, a full ring, a cancelled touch putting the item back, and the layout lock |
+| `DragAndDropTest` | Drag and drop through the home screen: between the rings, the dock, an open folder and the grid pages, from the Apps screen, onto Eliminar, a full ring, a cancelled touch putting the item back, a page turn stopped halfway ending on a page, and the layout lock |
 | `DragMovesTest` | Every drag-and-drop move is saved correctly and never loses or duplicates an app, even if the process dies between the two files' writes |
 | `DockDropRulesTest` | A hidden or uninstalled app's dock slot counts as empty, and an app from the Apps screen never pushes a dock app off Home |
 | `DragBarsTest` | The bars at the top while dragging are near-opaque, light or dark with the system, and nothing under them shows through or is covered |
 | `DragRoomTest` | How much the home pages shrink while the drag bars show |
-| `DragCancelOnPauseTest` | Something opening over Home cancels a drag; a drop that's still landing stays made, once |
+| `DragCancelOnPauseTest` | Something opening over Home (the real home screen's activity pausing) cancels a drag, so lifting the finger then drops nothing; a drop that's still landing stays made, once |
 
 ### Apps screen, folders and menus
 
@@ -259,7 +259,7 @@ One row per test class.
 | `AccentColorsTest` | One accent colour per mode across Ajustes, menus, pickers and the Apps screen |
 | `WorkAppsPauseTest` | The Trabajo tab's **Pausar aplicaciones de trabajo** and **Reanudar** pause or resume the work profile, and a refusal doesn't crash Home |
 | `FolderPopupTest` | Open folders: launching, renaming, colours, adding and removing apps, paging |
-| `FolderReorderTest` | Rearranging an open folder by dragging: the other apps make room, and the app lands where it's let go |
+| `FolderReorderTest` | Rearranging an open folder by dragging: the other apps make room, the app lands where it's let go, a page turn stopped or let go halfway ends on a page with nothing moved by mistake, and with the layout locked an Apps screen folder's apps still change places while nothing goes on Home |
 | `AppPickerSheetTest` | The app picker: grid, search, single pick and multi-select |
 | `AppPopupTest` | The long-press app menu: its options, buttons, shortcuts and Select |
 | `SelectionModeTest` | Select mode: check circles on the icons where they are, a tap ticks instead of opening, the bar with the count and actions, Back or Home to leave |
@@ -301,6 +301,7 @@ One row per test class.
 | Test class | What it checks |
 | --- | --- |
 | `HomeViewModelTest` | The real view model over real stores and Robolectric's LauncherApps: first-run set-up once, an app that switched its launcher activity keeping its places, a new install listed and put on Home once, an uninstall giving every place up (its page goes, its folder dissolves), a hidden app keeping its cell, the layout lock, and the screen tests' fakes moving the same way |
+| `LockedLayoutFolderMovesTest` | The real view model with the layout locked: an Apps screen folder's apps still change places, nothing else moves (a home screen folder's apps included), and the screen tests' fakes answer the same |
 | `HomeModelTest` | Apps screen order, hidden apps, grid contents and the saved layout |
 | `LayoutOpsTest` | Layout edits as plain functions: folders, rings, grid pages, the Apps screen's order, apps whose launcher activity changed |
 | `LayoutSeedingTest` | First-run rings, dock, Apps screen folders and order, and which app a ring shows in front |

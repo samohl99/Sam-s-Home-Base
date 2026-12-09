@@ -314,10 +314,16 @@ class HomeViewModel(application: Application) : AndroidViewModel(application) {
     /**
      * Moves [ref] (app key, folder id or widget ref) from [from] to [to] in one step, saved so it's
      * never lost or doubled even if the process dies halfway (see [HomeMoves], [LayoutMoves]).
-     * Refused while the home screen layout is locked.
+     * Refused while the home screen layout is locked, except an app changing places inside its
+     * own Apps screen folder: the lock is the home screen's, and the Apps screen stays arranged
+     * freely.
      */
     fun moveItem(ref: String, from: ItemSource, to: DropSpot): MoveResult {
-        if (settingsStore.state.value.lockLayout) return MoveResult.REFUSED
+        if (settingsStore.state.value.lockLayout) {
+            val inItsAppsScreenFolder = to is DropSpot.FolderPos && from is ItemSource.InFolder &&
+                to.folderId == from.folderId && LayoutOps.inAppsScreen(layoutStore.state.value, from)
+            if (!inItsAppsScreenFolder) return MoveResult.REFUSED
+        }
         return moves.move(ref, from, to, editContext())
     }
 

@@ -175,11 +175,15 @@ class DragController internal constructor(private val ui: HomeUiState) {
      * A long press on [item] (at [bounds], window px) opened its menu: moving the finger from here
      * picks it up. [sourcePage] is the home page it's on, [returnTo] where it flies back to.
      * Does nothing when no home screen is showing or in selection mode; while the home screen
-     * layout is locked, moving only says so.
+     * layout is locked, moving only says so. The lock is the home screen's: the apps in one of the
+     * Apps screen's folders still change places there, as the Apps screen's own apps do (and
+     * nothing outside the folder takes them then, see [drop]).
      */
     fun arm(item: DragItem, source: ItemSource, bounds: Rect, sourcePage: Int? = null, returnTo: Rect = bounds) {
         if (!isBound || session != null || ui.selection != null) return
-        armed = Armed(item, source, bounds, lastPointer, sourcePage, returnTo, locked = model.settings.lockLayout)
+        val inAppsScreenFolder = source is ItemSource.InFolder && LayoutMoves.isCopy(model.layout, source)
+        val locked = model.settings.lockLayout && !inAppsScreenFolder
+        armed = Armed(item, source, bounds, lastPointer, sourcePage, returnTo, locked)
         claimed = true
     }
 
@@ -346,6 +350,15 @@ class DragController internal constructor(private val ui: HomeUiState) {
         if (isDragging) updateHover(pointer)
     }
 
+    /**
+     * Shows nowhere the item would go while the targets under the finger slide away (an open
+     * folder turning its page); [targetsMoved] asks again once they stop.
+     */
+    internal fun clearHover() {
+        hover = null
+        hoverTarget = null
+    }
+
     private fun updateEdge(p: Offset) {
         val pages = pagesBounds()
         val direction = when {
@@ -365,9 +378,14 @@ class DragController internal constructor(private val ui: HomeUiState) {
                 val pager = pager ?: break
                 val next = pager.currentPage + direction
                 if (next !in 0 until pager.pageCount) break
-                hover = null
-                hoverTarget = null
-                pager.animateScrollToPage(next)
+                clearHover()
+                try {
+                    pager.animateScrollToPage(next)
+                } finally {
+                    // Stopped halfway (dropped, cancelled, the finger left the edge): never left
+                    // between two pages.
+                    snapIfStopped(pager)
+                }
                 updateHover(pointer)
             }
         }
@@ -401,10 +419,17 @@ class DragController internal constructor(private val ui: HomeUiState) {
                     toast(if (h.spot is DropSpot.Ring) R.string.dnd_no_room_ring else R.string.widgets_no_room)
                     goBack()
                 }
-                MoveResult.REFUSED -> goBack()
+                MoveResult.REFUSED -> {
+                    // While the home screen layout is locked only an app from one of the Apps
+                    // screen's folders is picked up (see arm): it can't go on the home screen.
+                    if (model.settings.lockLayout && h.spot !is DropSpot.FolderPos) toast(R.string.dnd_layout_locked)
+                    goBack()
+                }
             }
             is Hover.Refuse -> {
-                h.message?.let(toast)
+                // Locked, nothing on the home screen takes it, whatever this spot would say.
+                val message = if (model.settings.lockLayout && h.message != null) R.string.dnd_layout_locked else h.message
+                message?.let(toast)
                 goBack()
             }
             Hover.Uninstall -> {
@@ -521,5 +546,15 @@ class DragController internal constructor(private val ui: HomeUiState) {
         const val ADD_TO_HOME_HOLD_MILLIS = 400L
         const val SETTLE_MILLIS = 220
         private const val VANISH_SCALE = 0.5f
+
+        /**
+         * A page turn whose coroutine was cancelled halfway (animateScrollToPage then leaves the
+         * pages where they were) goes to the nearest page at once, so [pager] never stays between
+         * two; not while something else scrolls it (going back to an item's own page, a swipe).
+         * Not a suspend call: safe in a cancelled coroutine's finally.
+         */
+        internal fun snapIfStopped(pager: PagerState) {
+            if (!pager.isScrollInProgress && pager.currentPageOffsetFraction != 0f) pager.requestScrollToPage(pager.currentPage)
+        }
     }
 }
