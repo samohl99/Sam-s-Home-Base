@@ -7,6 +7,7 @@ import android.view.MotionEvent
 import android.view.View
 import android.view.ViewConfiguration
 import android.view.ViewGroup.LayoutParams.MATCH_PARENT
+import android.view.accessibility.AccessibilityNodeInfo.AccessibilityAction
 import android.widget.ArrayAdapter
 import android.widget.Button
 import android.widget.FrameLayout
@@ -25,7 +26,10 @@ import org.robolectric.RobolectricTestRunner
 import org.robolectric.Shadows.shadowOf
 import org.robolectric.annotation.Config
 
-/** The hosted widget view's own long press (Launcher3's CheckLongPressHelper) and list detection. */
+/**
+ * The hosted widget view's own long press (Launcher3's CheckLongPressHelper), list detection, and
+ * its screen-reader name and menu action.
+ */
 @RunWith(RobolectricTestRunner::class)
 @Config(sdk = [36])
 class LauncherAppWidgetHostViewTest {
@@ -137,14 +141,58 @@ class LauncherAppWidgetHostViewTest {
     }
 
     @Test
-    fun theWidgetsNameFromTheSystem_doesNotMakeTheViewAScreenReaderStop() {
+    fun theWidgetsNameFromTheSystem_makesTheViewTheWidgetsScreenReaderItem() {
         val temperature = TextView(activity).apply { text = "18°" }
         view.addView(temperature)
         // What AppWidgetHostView.setAppWidget does with the widget's name on a phone.
         view.contentDescription = "Reloj"
 
-        assertFalse("the home screen's own widget item has the name", view.isImportantForAccessibility)
+        assertTrue("TalkBack finds the widget by its name, by touch too", view.isImportantForAccessibility)
         assertTrue("the widget's texts are still read", temperature.isImportantForAccessibility)
         assertTrue("and its buttons", button.isImportantForAccessibility)
+        assertFalse("not clickable: TalkBack reads them one by one inside it", view.isClickable || view.isLongClickable)
+    }
+
+    @Test
+    fun nameForScreenReaders_namesAWidgetTheSystemDidNot_butKeepsTheSystemsName() {
+        // No name from the system (no info for the widget): ours, and ours again once its app's name is read.
+        view.nameForScreenReaders("Widget")
+        assertEquals("Widget", view.contentDescription)
+        assertTrue(view.isImportantForAccessibility)
+        view.nameForScreenReaders("Reloj")
+        assertEquals("Reloj", view.contentDescription)
+
+        // The system's own name (as setAppWidget gives it, for a paused app too) stays.
+        view.contentDescription = "Reloj (en pausa)"
+        view.nameForScreenReaders("Reloj")
+        assertEquals("Reloj (en pausa)", view.contentDescription)
+    }
+
+    @Test
+    fun theMenuAction_runsTheLatestPlaces_andOnlyItsOwnPlaceTakesItOff() {
+        val opened = mutableListOf<String>()
+        val oldPlace = { opened += "old"; true }
+        val newPlace = { opened += "new"; true }
+        view.setMenuAction(MENU, oldPlace)
+        // The widget moves: its new place sets its action before the old place lets go.
+        view.setMenuAction(MENU, newPlace)
+        view.clearMenuAction(oldPlace)
+
+        val menu = actions().single { it.label == MENU }
+        assertTrue(view.performAccessibilityAction(menu.id, null))
+        assertEquals(listOf("new"), opened)
+        assertTrue("still no long click of its own", actions().none { it.id == AccessibilityAction.ACTION_LONG_CLICK.id })
+
+        view.clearMenuAction(newPlace)
+        assertTrue(actions().none { it.label == MENU })
+        assertFalse(view.performAccessibilityAction(menu.id, null))
+        assertEquals(listOf("new"), opened)
+    }
+
+    /** The view's actions as a screen reader sees them. */
+    private fun actions(): List<AccessibilityAction> = view.createAccessibilityNodeInfo().actionList
+
+    private companion object {
+        const val MENU = "Opciones del widget"
     }
 }

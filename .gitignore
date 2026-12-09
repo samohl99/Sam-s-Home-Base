@@ -11,3 +11,8 @@
 .cxx/
 *.apk
 *.aab
+# Signing keys: this repository is public (see README, "Keep your signing key")
+*.jks
+*.keystore
+*.p12
+*.pk8
