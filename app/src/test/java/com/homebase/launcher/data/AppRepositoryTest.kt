@@ -7,7 +7,10 @@ import android.content.pm.ActivityInfo
 import android.content.pm.ApplicationInfo
 import android.content.pm.LauncherActivityInfo
 import android.content.pm.LauncherApps
+import android.content.pm.LauncherUserInfo
 import android.content.res.Configuration
+import android.os.Build
+import android.os.Bundle
 import android.os.Handler
 import android.os.LocaleList
 import android.os.Looper
@@ -24,6 +27,7 @@ import kotlinx.coroutines.cancel
 import org.junit.After
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
+import org.junit.Assert.assertSame
 import org.junit.Assert.assertTrue
 import org.junit.Test
 import org.junit.runner.RunWith
@@ -31,6 +35,8 @@ import org.robolectric.RobolectricTestRunner
 import org.robolectric.RuntimeEnvironment
 import org.robolectric.Shadows.shadowOf
 import org.robolectric.annotation.Config
+import org.robolectric.annotation.Implementation
+import org.robolectric.annotation.Implements
 import org.robolectric.shadows.ShadowLauncherApps
 import org.robolectric.util.ReflectionHelpers
 import org.robolectric.util.ReflectionHelpers.ClassParameter
@@ -38,7 +44,8 @@ import org.robolectric.util.ReflectionHelpers.ClassParameter
 /**
  * The real app list against Robolectric's LauncherApps: apps installed and removed, apps paused
  * by Digital Wellbeing, a paused work profile, and a language or density change reloading the
- * names (and icons) without any package event.
+ * names (and icons) without any package event. Work profiles are told apart from clones, and a
+ * package event reads only that package again, keeping every unchanged entry and bitmap.
  */
 @RunWith(RobolectricTestRunner::class)
 @Config(sdk = [36])
@@ -113,10 +120,18 @@ class AppRepositoryTest {
     private fun AppRepository.awaitPackages(vararg packages: String): List<AppEntry> =
         await("expected ${packages.toList()}") { list -> list.map { it.packageName } == packages.toList() }
 
-    /** Lets the main looper run past the reload delay, so nothing more is on its way. */
-    private fun settle() = repeat(10) {
-        shadowOf(Looper.getMainLooper()).idleFor(Duration.ofMillis(100))
-        Thread.sleep(30) // the load itself runs on Dispatchers.IO, in real time
+    /**
+     * Runs the main looper past the reload delay. With a repository whose loads run in place
+     * (`io = Dispatchers.Unconfined`), any reload on its way has then finished.
+     */
+    private fun pastReloadDelay() = shadowOf(Looper.getMainLooper()).idleFor(Duration.ofMillis(AppRepository.RELOAD_DEBOUNCE_MS * 2))
+
+    /** A repository whose loads run on the main thread, in place: done as soon as the looper runs them. */
+    private fun inPlaceRepository() = AppRepository(context, scope, io = Dispatchers.Unconfined)
+
+    /** Calls [call] on every LauncherApps callback, on the main thread as the system does. */
+    private fun notify(call: LauncherApps.Callback.() -> Unit) {
+        Handler(Looper.getMainLooper()).post { callbacks().forEach(call) }
     }
 
     private fun callbacks(): List<LauncherApps.Callback> =
@@ -165,21 +180,27 @@ class AppRepositoryTest {
     @Test
     fun languageOrDensityChange_reloads_otherChangesDont() {
         install(activity("com.example.alpha", "Alpha"))
-        val repository = AppRepository(context, scope)
+        // Loads run in place, so "no reload happened" is known for sure once the looper has run.
+        val repository = inPlaceRepository()
         repository.awaitPackages("com.example.alpha")
         val app = RuntimeEnvironment.getApplication()
 
         // Something LauncherApps doesn't announce, so only a reload shows it.
         install(activity("com.example.beta", "Beta"))
+        val loads = repository.completedLoads
         val dark = Configuration(app.resources.configuration).apply {
             uiMode = Configuration.UI_MODE_NIGHT_YES or Configuration.UI_MODE_TYPE_NORMAL
         }
         app.onConfigurationChanged(dark)
-        settle()
+        pastReloadDelay()
+        assertEquals("dark mode doesn't reload", loads, repository.completedLoads)
         assertEquals("dark mode doesn't change names", listOf("com.example.alpha"), repository.apps.value?.map { it.packageName })
 
+        // The same wait does see a reload when there is one.
         val spanish = Configuration(dark).apply { setLocales(LocaleList(Locale.forLanguageTag("es-ES"))) }
         app.onConfigurationChanged(spanish)
+        pastReloadDelay()
+        assertEquals(loads + 1, repository.completedLoads)
         repository.awaitPackages("com.example.alpha", "com.example.beta")
 
         install(activity("com.example.gamma", "Gamma"))
@@ -220,7 +241,119 @@ class AppRepositoryTest {
         repository.awaitPackages("com.example.mail", "com.example.office")
     }
 
+    /** Adds a profile of the phone's user: a work profile ([managed]) or another kind (a clone). */
+    private fun addProfile(userId: Int, managed: Boolean): UserHandle {
+        val userManager = context.getSystemService(UserManager::class.java)
+        val flags = if (managed) FLAG_PROFILE or FLAG_MANAGED_PROFILE else FLAG_PROFILE
+        shadowOf(userManager).addProfile(Process.myUid() / PER_USER_RANGE, userId, if (managed) "Work" else "Clone", flags)
+        return UserHandle.getUserHandleForUid(userId * PER_USER_RANGE)
+    }
+
+    /** Android 15+ says which profile is a work profile: only its apps are work apps, not a clone's. */
+    @Test
+    @Config(shadows = [ProfileTypeLauncherApps::class])
+    fun managedProfile_isWork_cloneAndOwnUserAreNot() {
+        val work = addProfile(WORK_USER, managed = true)
+        val clone = addProfile(CLONE_USER, managed = false)
+        ProfileTypeLauncherApps.types[work] = UserManager.USER_TYPE_PROFILE_MANAGED
+        ProfileTypeLauncherApps.types[clone] = UserManager.USER_TYPE_PROFILE_CLONE
+        install(activity("com.example.mail", "Mail"))
+        install(activity("com.example.office", "Office", user = work))
+        install(activity("com.example.chat", "Chat", user = clone))
+        val repository = inPlaceRepository()
+        val loaded = repository.awaitPackages("com.example.chat", "com.example.mail", "com.example.office")
+        assertEquals(listOf(false, false, true), loaded.map { it.isWork })
+        assertEquals(listOf(clone, me, work), loaded.map { it.user })
+        assertTrue(loaded.none { it.profilePaused })
+    }
+
+    /** When the system doesn't say what kind of profile it is (as before Android 15), any other profile is work. */
+    @Test
+    fun profileOfUnknownKind_countsAsWork() {
+        val work = addProfile(WORK_USER, managed = true)
+        install(activity("com.example.mail", "Mail"))
+        install(activity("com.example.office", "Office", user = work))
+        val loaded = inPlaceRepository().awaitPackages("com.example.mail", "com.example.office")
+        assertEquals(listOf(false, true), loaded.map { it.isWork })
+    }
+
+    /**
+     * Pausing the work profile flips only the work apps: they're paused with their profile, keep
+     * their bitmaps, and the personal apps keep their very entries.
+     */
+    @Test
+    fun pausingWorkApps_keepsEveryIcon_andThePersonalEntries() {
+        val userManager = context.getSystemService(UserManager::class.java)
+        val work = addProfile(WORK_USER, managed = true)
+        install(activity("com.example.mail", "Mail"))
+        install(activity("com.example.office", "Office", user = work))
+        val repository = inPlaceRepository()
+        val before = repository.awaitPackages("com.example.mail", "com.example.office")
+
+        shadowOf(RuntimeEnvironment.getApplication()).grantPermissions(MODIFY_QUIET_MODE)
+        userManager.requestQuietModeEnabled(true, work)
+        val paused = repository.await("work apps paused") { list -> list[1].profilePaused }
+        assertTrue(paused[1].paused)
+        assertSame(before[0], paused[0])
+        assertSame(before[1].icon, paused[1].icon)
+    }
+
+    /**
+     * A package event reads only that package again: every other app keeps its very entry (an app
+     * gone from LauncherApps without a word stays until it's announced), the package's own icon
+     * bitmap is kept while it looks the same, and when nothing changed the list stays the same.
+     */
+    @Test
+    fun packageEvent_readsOnlyThatPackage_andKeepsEverythingUnchanged() {
+        install(activity("com.example.alpha", "Alpha"))
+        install(activity("com.example.beta", "Beta"))
+        val repository = inPlaceRepository()
+        val first = repository.awaitPackages("com.example.alpha", "com.example.beta")
+
+        uninstall(launcherApps.getActivityList("com.example.alpha", me).single())
+        uninstall(launcherApps.getActivityList("com.example.beta", me).single())
+        install(activity("com.example.beta", "Beta", flags = ApplicationInfo.FLAG_SUSPENDED))
+        notify { onPackageChanged("com.example.beta", me) }
+        val second = repository.await("beta read again") { list -> list.last().paused }
+        assertEquals(listOf("com.example.alpha", "com.example.beta"), second.map { it.packageName })
+        assertSame(first[0], second[0])
+        assertSame(first[1].icon, second[1].icon)
+
+        val loads = repository.completedLoads
+        notify { onPackageChanged("com.example.beta", me) }
+        pastReloadDelay()
+        assertEquals(loads + 1, repository.completedLoads)
+        assertSame(second, repository.apps.value)
+
+        // Unsuspended: only the paused flag changes, the bitmap stays.
+        uninstall(launcherApps.getActivityList("com.example.beta", me).single())
+        install(activity("com.example.beta", "Beta"))
+        notify { onPackagesUnsuspended(arrayOf("com.example.beta"), me) }
+        val third = repository.await("beta unpaused") { list -> !list.last().paused }
+        assertSame(first[0], third[0])
+        assertSame(first[1].icon, third[1].icon)
+
+        // Its removal is announced: then it goes.
+        notify { onPackageRemoved("com.example.alpha", me) }
+        repository.awaitPackages("com.example.beta")
+    }
+
+    /** Applying an icon theme (resource overlays) reloads the icons; dark mode doesn't. */
+    @Test
+    fun iconThemeChange_needsReload() {
+        // assetsSeq counts the resource overlays applied; it's a hidden field.
+        val loaded = Configuration(context.resources.configuration).apply { ReflectionHelpers.setField(this, "assetsSeq", 1) }
+        val themed = Configuration(loaded).apply { ReflectionHelpers.setField(this, "assetsSeq", 2) }
+        assertTrue(AppRepository.needsReload(loaded, themed))
+        assertFalse(AppRepository.needsReload(loaded, Configuration(loaded)))
+        assertFalse(AppRepository.needsReload(loaded, Configuration(loaded).apply { uiMode = Configuration.UI_MODE_NIGHT_YES or Configuration.UI_MODE_TYPE_NORMAL }))
+    }
+
+    @After
+    fun forgetProfileTypes() = ProfileTypeLauncherApps.types.clear()
+
     private companion object {
+        const val CLONE_USER = 11
         const val WORK_USER = 10
         const val PER_USER_RANGE = 100_000
         const val MODIFY_QUIET_MODE = "android.permission.MODIFY_QUIET_MODE"
@@ -228,5 +361,30 @@ class AppRepositoryTest {
         // UserInfo's flags (a hidden class).
         const val FLAG_MANAGED_PROFILE = 0x20
         const val FLAG_PROFILE = 0x1000
+    }
+}
+
+/**
+ * Robolectric's LauncherApps, also saying what kind of profile each user is ([types]), as
+ * Android 15+ does through getLauncherUserInfo (Robolectric's own says nothing).
+ */
+@Implements(LauncherApps::class)
+class ProfileTypeLauncherApps : ShadowLauncherApps() {
+
+    @Implementation(minSdk = Build.VERSION_CODES.VANILLA_ICE_CREAM)
+    protected fun getLauncherUserInfo(user: UserHandle): LauncherUserInfo? {
+        val type = types[user] ?: return null
+        // Its constructor is hidden.
+        return ReflectionHelpers.callConstructor(
+            LauncherUserInfo::class.java,
+            ClassParameter.from(String::class.java, type),
+            ClassParameter.from(Int::class.javaPrimitiveType, 0),
+            ClassParameter.from(Bundle::class.java, Bundle()),
+        )
+    }
+
+    companion object {
+        /** User types (UserManager.USER_TYPE_*) by profile; cleared after each test. */
+        val types = HashMap<UserHandle, String>()
     }
 }

@@ -4,6 +4,7 @@ import android.app.Activity
 import android.content.pm.ActivityInfo
 import android.content.pm.ResolveInfo
 import android.content.Intent
+import android.os.UserHandle
 import android.speech.RecognizerIntent
 import androidx.activity.ComponentActivity
 import androidx.compose.foundation.background
@@ -16,8 +17,11 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.geometry.Rect
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.assertIsNotDisplayed
+import androidx.compose.ui.test.assertIsNotSelected
+import androidx.compose.ui.test.assertIsSelected
 import androidx.compose.ui.test.click
 import androidx.compose.ui.test.hasSetTextAction
 import androidx.compose.ui.test.junit4.createAndroidComposeRule
@@ -26,6 +30,7 @@ import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.onRoot
 import androidx.compose.ui.test.performClick
+import androidx.compose.ui.test.performImeAction
 import androidx.compose.ui.test.performTextInput
 import androidx.compose.ui.test.performTouchInput
 import androidx.compose.ui.test.swipe
@@ -33,6 +38,7 @@ import androidx.compose.ui.test.swipeLeft
 import androidx.compose.ui.unit.dp
 import com.homebase.launcher.HomePages
 import com.homebase.launcher.buildHomeModel
+import com.homebase.launcher.data.AppEntry
 import com.homebase.launcher.data.DrawerSort
 import com.homebase.launcher.data.HomeLayout
 import com.homebase.launcher.data.HomeSettings
@@ -510,10 +516,173 @@ class AppDrawerTest {
         compose.onNodeWithText("Search").assertDoesNotExist()
     }
 
+    // ---- The keyboard's search key ----
+
+    /** Like tapping it, the search key opens the first result growing out of its icon. */
+    @Test
+    fun searchKey_opensTheFirstResult_fromItsIcon() {
+        showDrawer()
+        compose.onNodeWithText("Search").performClick()
+        compose.onNode(hasSetTextAction()).performTextInput("b1")
+        compose.waitForIdle()
+        compose.onNodeWithContentDescription("B1").performClick()
+        compose.waitForIdle()
+        compose.onNode(hasSetTextAction()).performImeAction()
+        compose.waitForIdle()
+        assertEquals(listOf("B1", "B1"), actions.launched)
+        val (tapped, submitted) = actions.launchBounds
+        assertFalse(submitted.isEmpty)
+        assertEquals(tapped.left, submitted.left, 1f)
+        assertEquals(tapped.top, submitted.top, 1f)
+        assertEquals(tapped.width, submitted.width, 1f)
+        assertEquals(tapped.height, submitted.height, 1f)
+    }
+
+    /** When the first result isn't laid out (yet), the app grows out of the search pill, never out of nothing. */
+    @Test
+    fun searchKey_withoutTheFirstResultOnScreen_opensFromTheSearchPill() {
+        showDrawer()
+        compose.onNodeWithText("Search").performClick()
+        compose.onNode(hasSetTextAction()).performTextInput("b1")
+        compose.waitForIdle()
+        // A1 isn't a result at all, so it has no place among them.
+        val bounds = state.searchBounds.boundsFor(Fixtures.ringA[0])
+        val field = compose.onNode(hasSetTextAction()).fetchSemanticsNode().boundsInWindow
+        assertFalse(bounds.isEmpty)
+        assertTrue(bounds.contains(field.center))
+        assertTrue(bounds.width > field.width)
+    }
+
+    // ---- Personal and Work tabs ----
+
+    /** Three work apps, W1..W3 (keys "W0#0".."W2#0"), paused with their profile or not. */
+    private fun workApps(paused: Boolean = false) =
+        Fixtures.fakeApps("W", 3, hueOffset = 300f).map { it.copy(isWork = true, profilePaused = paused, paused = paused) }
+
+    @Test
+    fun withoutWorkApps_thereAreNoTabs() {
+        showDrawer()
+        compose.onNodeWithText("Personal").assertDoesNotExist()
+        compose.onNodeWithText("Work").assertDoesNotExist()
+        compose.onNodeWithText("Pause work apps").assertDoesNotExist()
+    }
+
+    @Test
+    fun workApps_haveTheirOwnTab_withItsOwnPagesAndSearch() {
+        showDrawer(modelWith(Fixtures.allApps + workApps()))
+        compose.onRoot().saveAs("drawer_10_personal_tab")
+        compose.onNodeWithText("Personal").assertIsSelected()
+        compose.onNodeWithText("Work").assertIsNotSelected()
+        compose.onNodeWithContentDescription("A1").assertIsDisplayed()
+        compose.onNodeWithContentDescription("Tools").assertIsDisplayed()
+        compose.onNodeWithContentDescription("W1").assertDoesNotExist()
+        compose.onNodeWithText("Pause work apps").assertDoesNotExist()
+        // Tools and 45 personal apps: two pages.
+        compose.onNodeWithContentDescription("Page 1 of 2").assertExists()
+
+        compose.onNodeWithText("Work").performClick()
+        compose.waitForIdle()
+        compose.onRoot().saveAs("drawer_11_work_tab")
+        compose.onNodeWithText("Work").assertIsSelected()
+        listOf("W1", "W2", "W3").forEach { compose.onNodeWithContentDescription(it).assertIsDisplayed() }
+        compose.onNodeWithContentDescription("A1").assertDoesNotExist()
+        // The Apps screen's folders stay on the Personal tab; three apps fit on one page.
+        compose.onNodeWithContentDescription("Tools").assertDoesNotExist()
+        compose.onNodeWithContentDescription("Page 1 of 2").assertDoesNotExist()
+
+        // Each tab searches its own apps: "1" is in A1, B1, C1... and W1.
+        compose.onNodeWithText("Search").performClick()
+        compose.onNode(hasSetTextAction()).performTextInput("1")
+        compose.waitForIdle()
+        compose.onRoot().saveAs("drawer_12_work_tab_search")
+        compose.onNodeWithContentDescription("W1").assertIsDisplayed()
+        compose.onNodeWithContentDescription("A1").assertDoesNotExist()
+        compose.onNodeWithText("Personal").performClick()
+        compose.waitForIdle()
+        compose.onNodeWithContentDescription("A1").assertIsDisplayed()
+        compose.onNodeWithContentDescription("W1").assertDoesNotExist()
+        compose.onNode(hasSetTextAction()).performImeAction()
+        compose.waitForIdle()
+        assertEquals(listOf("A1"), actions.launched)
+    }
+
+    @Test
+    fun workTab_pausesWorkApps() {
+        showDrawer(modelWith(Fixtures.allApps + workApps()))
+        compose.onNodeWithText("Work").performClick()
+        compose.waitForIdle()
+        compose.onNodeWithText("Resume").assertDoesNotExist()
+        compose.onNodeWithText("Pause work apps").performClick()
+        compose.waitForIdle()
+        assertEquals(listOf("workAppsPaused:${Fixtures.ringA[0].user}:true"), actions.calls)
+    }
+
+    @Test
+    fun pausedWorkApps_canBeResumed() {
+        showDrawer(modelWith(Fixtures.allApps + workApps(paused = true)))
+        compose.onNodeWithText("Work").performClick()
+        compose.waitForIdle()
+        compose.onRoot().saveAs("drawer_13_work_tab_paused")
+        compose.onNodeWithText("Pause work apps").assertDoesNotExist()
+        compose.onNodeWithText("Resume").performClick()
+        compose.waitForIdle()
+        assertEquals(listOf("workAppsPaused:${Fixtures.ringA[0].user}:false"), actions.calls)
+    }
+
+    /** Long press, then move: drag [from] to [to] and let go there. */
+    private fun dragAndDrop(from: Offset, to: Offset) {
+        compose.onRoot().performTouchInput {
+            down(from)
+            move(delayMillis = viewConfiguration.longPressTimeoutMillis + 100)
+            moveTo(from + Offset(40f, 0f))
+            moveTo(to, delayMillis = 50)
+            move(delayMillis = 300)
+            up()
+        }
+        compose.waitForIdle()
+    }
+
+    /**
+     * Rearranging the Work tab moves the app in the whole Apps screen's custom order, and an app
+     * dropped on another makes no folder there (folders are on the Personal tab).
+     */
+    @Test
+    fun workTab_rearrangesInTheWholeOrder_andMakesNoFolder() {
+        showDrawer(modelWith(Fixtures.allApps + workApps()))
+        compose.onNodeWithText("Work").performClick()
+        compose.waitForIdle()
+        dragAndDrop(iconCenter("W1"), iconCenter("W3"))
+        // The whole order is Tools, 45 personal apps, W1, W2, W3: W1 goes after W3 at 48 (the tab's 2).
+        assertEquals(listOf("move:W0#0:48"), actions.calls)
+    }
+
+    /** Rearranging the Personal tab skips the work apps in between, which don't show there. */
+    @Test
+    fun personalTab_rearrangesInTheWholeOrder() {
+        // A work app "A1w" between A10 and A2: Tools, A1, A10, A1w, A2, A3...
+        val work = workApps().first().copy(label = "A1w")
+        showDrawer(modelWith(Fixtures.allApps + work))
+        compose.onNodeWithText("Personal").assertIsSelected()
+        val to = with(compose.density) { iconCenter("A6") + Offset(0f, 46.dp.toPx()) }
+        dragAndDrop(iconCenter("A2"), to)
+        // A2 goes after A6, so before A7: at 8 of the whole order (the tab's 7).
+        assertEquals(listOf("move:A1#0:8"), actions.calls)
+    }
+
     private fun modelWith(apps: List<com.homebase.launcher.data.AppEntry>): HomeModel =
         buildHomeModel(apps.sortedBy { it.label }, emptyMap(), Fixtures.layout(), HomeSettings(), emptyMap())
 
     private class DrawerActions : RecordingActions() {
+        /** Where each launched app opened from, in order. */
+        val launchBounds = mutableListOf<Rect>()
+
+        override fun launch(app: AppEntry, bounds: Rect) {
+            super.launch(app, bounds)
+            launchBounds += bounds
+        }
+        override fun setWorkAppsPaused(user: UserHandle, paused: Boolean) {
+            calls += "workAppsPaused:$user:$paused"
+        }
         override fun drawerSetSort(sort: DrawerSort) {
             calls += "sort:$sort"
         }

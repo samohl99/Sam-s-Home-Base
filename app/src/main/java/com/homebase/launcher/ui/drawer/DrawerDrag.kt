@@ -41,8 +41,17 @@ internal class DrawerDragController(
 ) {
     // ---- Inputs (set from composition) ----
 
-    /** The Apps screen's items as shown before any drag. */
+    /** The Apps screen's items as shown before any drag (on the Personal or Work tab: that tab's). */
     var items: List<DrawerItem> = emptyList()
+
+    /**
+     * The ids of the whole Apps screen in display order (both tabs), which [HomeActions.drawerMove]
+     * counts in. Null: the same as [items].
+     */
+    var order: List<String>? = null
+
+    /** Dropping an app on another app or a folder makes or fills a folder (not on the Work tab). */
+    var foldersAllowed: Boolean = true
     var grid: DrawerGrid? = null
     var actions: HomeActions = object : HomeActions {}
     var newFolderName: String = ""
@@ -147,7 +156,7 @@ internal class DrawerDragController(
         val slot = g.slotAt(p)
         val index = pager.currentPage * g.perPage + slot
         val under = display(items).getOrNull(index)
-        if (under != null && under.id != item.id && item is DrawerItem.App && g.isOnIconCenter(slot, p)) {
+        if (under != null && under.id != item.id && item is DrawerItem.App && foldersAllowed && g.isOnIconCenter(slot, p)) {
             cancelReorder()
             folderTargetId = under.id
             return
@@ -180,7 +189,7 @@ internal class DrawerDragController(
         when {
             item is DrawerItem.App && target is DrawerItem.App -> {
                 // Put the two side by side first so the new folder takes the target's place.
-                actions.drawerMove(item.id, ids.indexOf(target.id))
+                actions.drawerMove(item.id, indexInOrder(item.id, ids.indexOf(target.id)))
                 actions.folderCreate(newFolderName, listOf(target.app.key, item.app.key), inDrawer = true)
                 onCommitted(ids - item.id)
             }
@@ -189,11 +198,29 @@ internal class DrawerDragController(
                 onCommitted(ids - item.id)
             }
             to >= 0 && to != fromIndex -> {
-                actions.drawerMove(item.id, to)
+                actions.drawerMove(item.id, indexInOrder(item.id, to))
                 onCommitted(ids.toMutableList().apply { remove(item.id); add(to.coerceIn(0, size), item.id) })
             }
         }
         reset()
+    }
+
+    /**
+     * [to], where [ref] goes among [items] (one tab), as an index in the whole Apps screen's
+     * [order]: [ref] goes just before the item that now follows it on the tab, or just after the
+     * one before it at the tab's end. With no tabs that is [to] itself.
+     */
+    private fun indexInOrder(ref: String, to: Int): Int {
+        val all = order ?: return to
+        val tab = items.map { it.id }.toMutableList().apply {
+            remove(ref)
+            add(to.coerceIn(0, size), ref)
+        }
+        val at = tab.indexOf(ref)
+        val rest = all.filter { it != ref }
+        tab.getOrNull(at + 1)?.let { next -> rest.indexOf(next).takeIf { it >= 0 }?.let { return it } }
+        tab.getOrNull(at - 1)?.let { previous -> rest.indexOf(previous).takeIf { it >= 0 }?.let { return it + 1 } }
+        return to
     }
 
     fun cancel() = reset()

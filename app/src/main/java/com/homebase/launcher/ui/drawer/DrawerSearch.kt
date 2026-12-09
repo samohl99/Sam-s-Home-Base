@@ -37,9 +37,16 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
+import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Rect
+import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.SolidColor
+import androidx.compose.ui.layout.LayoutCoordinates
+import androidx.compose.ui.layout.boundsInWindow
+import androidx.compose.ui.layout.onGloballyPositioned
+import androidx.compose.ui.layout.positionInWindow
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.Role
@@ -57,6 +64,7 @@ import com.homebase.launcher.R
 import com.homebase.launcher.data.AppEntry
 import com.homebase.launcher.data.BadgeStyle
 import com.homebase.launcher.ui.components.AppIcon
+import com.homebase.launcher.ui.components.HomeDimens
 import java.text.Normalizer
 import java.util.Locale
 
@@ -203,8 +211,44 @@ private fun BarButton(@DrawableRes icon: Int, @StringRes label: Int, onClick: ()
 }
 
 /**
+ * Where the search's first result and the search pill are on screen, so that the keyboard's
+ * search key opens the first result growing out of its icon, as tapping it does. Kept up to date
+ * by [DrawerSearchResults] and the Apps screen as they're laid out; read only when launching.
+ */
+internal class SearchLaunchBounds {
+    /** The first result's app key, its item (icon over label) and its icon's size in px. */
+    private var firstKey: String? = null
+    private var first: LayoutCoordinates? = null
+    private var iconPx = 0f
+
+    /** The search pill. */
+    var pill: LayoutCoordinates? = null
+
+    fun firstResultPlaced(key: String, coordinates: LayoutCoordinates, iconSizePx: Float) {
+        firstKey = key
+        first = coordinates
+        iconPx = iconSizePx
+    }
+
+    /**
+     * Where [app] opens from, in window coordinates: its icon while it's the first result on
+     * screen (not scrolled away), else the search pill; empty only when neither is laid out.
+     */
+    fun boundsFor(app: AppEntry): Rect {
+        val item = first?.takeIf { it.isAttached && firstKey == app.key && !it.boundsInWindow().isEmpty }
+        if (item != null) {
+            // The icon is at the top of the item, centred.
+            val topLeft = item.positionInWindow() + Offset((item.size.width - iconPx) / 2f, 0f)
+            return Rect(topLeft, Size(iconPx, iconPx))
+        }
+        return pill?.takeIf { it.isAttached }?.boundsInWindow() ?: Rect.Zero
+    }
+}
+
+/**
  * Search results above the search bar: matching apps in a card titled "Apps", like One UI's
- * Finder; or, when nothing matches, a note and a button to search the Play Store.
+ * Finder; or, when nothing matches, a note and a button to search the Play Store. The first
+ * result's place goes to [launchBounds].
  */
 @Composable
 internal fun DrawerSearchResults(
@@ -217,6 +261,7 @@ internal fun DrawerSearchResults(
     onLongPress: (AppEntry, Rect) -> Unit,
     onSearchStore: (String) -> Unit,
     modifier: Modifier = Modifier,
+    launchBounds: SearchLaunchBounds? = null,
 ) {
     val text = query.text.toString()
     val results = remember(index, text) { AppSearch.search(index, text) }
@@ -225,6 +270,9 @@ internal fun DrawerSearchResults(
         NoResults(onSearchStore = { onSearchStore(text) }, modifier = modifier)
         return
     }
+    val firstKey = results.first().key
+    // As AppIcon lays its icon out.
+    val iconPx = with(LocalDensity.current) { HomeDimens.IconSize.roundToPx().toFloat() }
     val cols = columns.coerceAtLeast(1)
     // A filtered list is short, so a plain scrolling column of rows is enough (and keeps the card simple).
     Column(modifier.verticalScroll(rememberScrollState()).padding(horizontal = 12.dp, vertical = 8.dp)) {
@@ -253,6 +301,11 @@ internal fun DrawerSearchResults(
                                     app = app,
                                     onClick = { bounds -> onLaunch(app, bounds) },
                                     onLongClick = { bounds -> onLongPress(app, bounds) },
+                                    modifier = if (launchBounds != null && app.key == firstKey) {
+                                        Modifier.onGloballyPositioned { launchBounds.firstResultPlaced(app.key, it, iconPx) }
+                                    } else {
+                                        Modifier
+                                    },
                                     badge = badgeFor(app),
                                     badgeStyle = badgeStyle,
                                 )
