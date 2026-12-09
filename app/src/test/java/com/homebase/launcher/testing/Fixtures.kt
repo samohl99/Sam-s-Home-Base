@@ -15,6 +15,7 @@ import androidx.compose.ui.test.SemanticsNodeInteraction
 import androidx.compose.ui.test.captureToImage
 import com.homebase.launcher.HomePages
 import com.homebase.launcher.LayoutMoves
+import com.homebase.launcher.LayoutOps
 import com.homebase.launcher.R
 import com.homebase.launcher.buildHomeModel
 import com.homebase.launcher.data.AppEntry
@@ -114,7 +115,8 @@ object Fixtures {
 
     /**
      * A drag and drop move as HomeViewModel.moveItem makes it, minus the disk: refused while the
-     * home screen layout is locked, otherwise worked out by [LayoutMoves.plan] with [editContext].
+     * home screen layout is locked (except an app changing places inside its own Apps screen
+     * folder), otherwise worked out by [LayoutMoves.plan] with [editContext].
      * Fakes that keep a live layout apply a [LayoutMoves.Result.Moved] to it.
      */
     fun planMove(
@@ -125,7 +127,10 @@ object Fixtures {
         to: DropSpot,
         settings: HomeSettings,
         apps: List<AppEntry> = allApps,
-    ): LayoutMoves.Result = if (settings.lockLayout) {
+    ): LayoutMoves.Result = if (
+        settings.lockLayout &&
+        !(to is DropSpot.FolderPos && from is ItemSource.InFolder && to.folderId == from.folderId && LayoutOps.inAppsScreen(layout, from))
+    ) {
         LayoutMoves.Result.Failed(MoveResult.REFUSED)
     } else {
         LayoutMoves.plan(layout, rings, ref, from, to, editContext(settings, apps))

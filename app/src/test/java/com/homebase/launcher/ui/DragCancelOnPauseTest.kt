@@ -1,6 +1,7 @@
 package com.homebase.launcher.ui
 
 import android.os.Looper
+import androidx.activity.ComponentActivity
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.padding
@@ -9,14 +10,16 @@ import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Rect
-import androidx.compose.ui.test.junit4.createComposeRule
+import androidx.compose.ui.test.junit4.createAndroidComposeRule
 import androidx.compose.ui.test.onAllNodesWithContentDescription
 import androidx.compose.ui.test.onAllNodesWithText
 import androidx.compose.ui.test.onRoot
 import androidx.compose.ui.test.performTouchInput
 import androidx.compose.ui.unit.dp
+import androidx.lifecycle.Lifecycle
 import com.homebase.launcher.HomePages
 import com.homebase.launcher.testing.Fixtures
+import com.homebase.launcher.testing.InstalledApps
 import com.homebase.launcher.ui.dnd.DragMove
 import com.homebase.launcher.ui.dnd.DropSpot
 import com.homebase.launcher.ui.dnd.Hover
@@ -24,9 +27,14 @@ import com.homebase.launcher.ui.dnd.LiveLayoutActions
 import com.homebase.launcher.widgets.FakeWidgetHost
 import com.homebase.launcher.widgets.LocalWidgetHost
 import java.time.Duration
+import kotlinx.coroutines.flow.emptyFlow
+import org.junit.After
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
+import org.junit.Assert.assertNotNull
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
+import org.junit.Before
 import org.junit.Rule
 import org.junit.Test
 import org.junit.runner.RunWith
@@ -37,8 +45,10 @@ import org.robolectric.annotation.GraphicsMode
 
 /**
  * The home screen cancels any drag when something opens on top of it (Lifecycle ON_PAUSE, as
- * Launcher3 does): a cancel that comes while a dropped item is still landing only ends the
- * landing. The drop stays made, once, and an Uninstall drop asks the system once.
+ * Launcher3 does): an app held when the activity pauses goes nowhere, even if the finger then
+ * lifts over Remove (the real [HomeScreen] and view model, paused through the activity's own
+ * lifecycle). A cancel that comes while a dropped item is still landing only ends the landing:
+ * the drop stays made, once, and an Uninstall drop asks the system once.
  */
 @RunWith(RobolectricTestRunner::class)
 @GraphicsMode(GraphicsMode.Mode.NATIVE)
@@ -46,13 +56,20 @@ import org.robolectric.annotation.GraphicsMode
 class DragCancelOnPauseTest {
 
     @get:Rule
-    val compose = createComposeRule()
+    val compose = createAndroidComposeRule<ComponentActivity>()
 
     private val ui = HomeUiState()
     private val actions = LiveLayoutActions()
     private val a = Fixtures.ringA
     private val d = Fixtures.dockApps
     private var finger = Offset.Zero
+    private val installed = InstalledApps()
+
+    @Before
+    fun setUp() = installed.start()
+
+    @After
+    fun tearDown() = installed.stop()
 
     private fun show() {
         compose.setContent {
@@ -68,6 +85,44 @@ class DragCancelOnPauseTest {
             }
         }
         compose.waitForIdle()
+    }
+
+    @Test
+    fun theHomeScreenPausing_whileAnAppIsHeld_dropsItNowhere() {
+        // The real home screen over its real view model, in an activity whose lifecycle it follows.
+        val vm = installed.startedWith(*(1..4).map { "com.example.app$it" }.toTypedArray())
+        val ring = HomePages.rings[0].id
+        val held = installed.graph.rings.state.value.getValue(ring).frontKey!!
+        compose.setContent {
+            CompositionLocalProvider(LocalWidgetHost provides FakeWidgetHost()) {
+                HomeScreen(viewModel = vm, homePresses = emptyFlow())
+            }
+        }
+        compose.waitForIdle()
+        val layout = installed.layout
+        val rings = installed.graph.rings.state.value
+
+        pressAndHold(ringIcon(held.substringBefore('/')))
+        moveFinger(finger + Offset(0f, 60f), steps = 4)
+        moveFinger(textCenter("Remove"))
+        assertTrue(barShows("Remove")) // it's lifted, over Remove
+
+        // Something opens on top for a moment (a call, an alarm, a dialog): the activity pauses,
+        // and only pauses (stopping cancels too), then shows again with the finger still down.
+        compose.activityRule.scenario.moveToState(Lifecycle.State.STARTED)
+        assertEquals(Lifecycle.State.STARTED, compose.activity.lifecycle.currentState)
+        compose.activityRule.scenario.moveToState(Lifecycle.State.RESUMED)
+        compose.mainClock.advanceTimeBy(1_000)
+        compose.waitForIdle()
+        assertFalse(barShows("Remove")) // nothing is held any more
+
+        // The finger lifts where Remove was: nothing is taken off the ring, nothing moved.
+        compose.onRoot().performTouchInput { up() }
+        compose.mainClock.advanceTimeBy(1_000)
+        compose.waitForIdle()
+        assertEquals(rings, installed.graph.rings.state.value)
+        assertEquals(layout, installed.layout)
+        assertTrue(held in installed.graph.rings.state.value.getValue(ring).keys)
     }
 
     @Test
@@ -91,7 +146,7 @@ class DragCancelOnPauseTest {
         moveFinger(finger + Offset(0f, 60f), steps = 4)
         compose.waitUntil(5_000) { ui.dnd.canUninstall }
         compose.waitForIdle()
-        moveFinger(compose.onAllNodesWithText("Uninstall").fetchSemanticsNodes().first().boundsInRoot.center)
+        moveFinger(textCenter("Uninstall"))
         assertEquals(Hover.Uninstall, ui.dnd.hover)
 
         // The system's uninstall dialog opens on top: the home screen pauses.
@@ -110,6 +165,7 @@ class DragCancelOnPauseTest {
         compose.mainClock.advanceTimeByFrame()
         compose.mainClock.advanceTimeByFrame()
         assertTrue(ui.dnd.isSettling)
+        assertNotNull(ui.dnd.session)
         compose.runOnUiThread { ui.dnd.cancel() }
         assertNull(ui.dnd.session)
         compose.mainClock.autoAdvance = true
@@ -136,6 +192,10 @@ class DragCancelOnPauseTest {
         finger = to
         compose.waitForIdle()
     }
+
+    private fun barShows(text: String): Boolean = compose.onAllNodesWithText(text).fetchSemanticsNodes().isNotEmpty()
+
+    private fun textCenter(text: String): Offset = compose.onAllNodesWithText(text).fetchSemanticsNodes().first().boundsInRoot.center
 
     private fun boundsOf(label: String): Rect {
         val width = compose.onRoot().fetchSemanticsNode().size.width.toFloat()

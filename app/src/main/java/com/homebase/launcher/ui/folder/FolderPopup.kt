@@ -488,6 +488,7 @@ private fun FolderApps(
             target.iconSize = AppIconSize.toPx()
         }
         target.folderPage = { if (pagerState.pageCount > 1) pagerState.currentPage else 0 }
+        target.pageMoving = { pagerState.isScrollInProgress }
     }
 
     val page: @Composable (Int) -> Unit = { index ->
@@ -512,7 +513,8 @@ private fun FolderApps(
     }
     if (pages.size > 1) {
         PageDots(pagerState, pages.size, colors)
-        // Holding a dragged app at the panel's left or right edge turns the folder's page.
+        // Holding a dragged app at the panel's left or right edge turns the folder's page. Moving
+        // away from the edge, letting go or a cancel stops it (collectLatest), also halfway.
         LaunchedEffect(pagerState, target, source) {
             snapshotFlow {
                 val s = dnd.session
@@ -523,8 +525,16 @@ private fun FolderApps(
                     delay(DragController.EDGE_HOLD_MILLIS)
                     val next = pagerState.currentPage + direction
                     if (next !in 0 until pagerState.pageCount) break
-                    pagerState.animateScrollToPage(next)
-                    dnd.targetsMoved()
+                    // Where it would go shows again on the page it turned to (the panel takes
+                    // nothing while its pages slide, see FolderPanelTarget.pageMoving).
+                    dnd.clearHover()
+                    try {
+                        pagerState.animateScrollToPage(next)
+                    } finally {
+                        // Stopped halfway: never left between two pages.
+                        DragController.snapIfStopped(pagerState)
+                        dnd.targetsMoved() // nothing unless still dragging
+                    }
                 }
             }
         }
