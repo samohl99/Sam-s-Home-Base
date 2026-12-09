@@ -30,12 +30,17 @@ import androidx.compose.ui.unit.sp
 import com.homebase.launcher.R
 import com.homebase.launcher.data.AppEntry
 import com.homebase.launcher.ui.DrawerItem
+import com.homebase.launcher.ui.HomeModel
+import com.homebase.launcher.ui.ItemSource
+import com.homebase.launcher.ui.SelectSurface
+import com.homebase.launcher.ui.Selection
 
 /**
  * With a work profile on the phone, One UI's Apps screen has two tabs at the top, "Personal" and
  * "Trabajo" (Work), each with its own pages and its own search. Hidden apps stay out of both, and
  * each tab keeps the custom order of its own items. The Apps screen's folders are on the Personal
- * tab. The Work tab has a button to pause or resume every work app.
+ * tab, so the Work tab makes none: neither by dropping an app on another nor with selection mode's
+ * Create folder. The Work tab has a button to pause or resume every work app.
  */
 internal object ProfileTabs {
     /** The tabs show: there are work apps (paused or hidden ones too: the profile is there). */
@@ -49,6 +54,15 @@ internal object ProfileTabs {
 
     /** The apps the Work tab's (or Personal tab's) search looks through. */
     fun apps(apps: List<AppEntry>, work: Boolean): List<AppEntry> = apps.filter { it.isWork == work }
+
+    /**
+     * Whether [selection] is selection mode on the Apps screen's Work tab. The tabs can't be
+     * switched while selecting, and a work app ticked on the Apps screen's pages (not in one of
+     * its folders, which are on the Personal tab) shows only on the Work tab.
+     */
+    fun selectingWorkTab(selection: Selection, model: HomeModel): Boolean =
+        selection.surface == SelectSurface.APPS &&
+            selection.items.any { it.source == ItemSource.Drawer && model.app(it.key)?.isWork == true }
 }
 
 /** Sizes of the tabs and the Work tab's button (One UI 8 on a Galaxy S26+). */

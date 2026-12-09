@@ -63,6 +63,7 @@ import com.homebase.launcher.ui.ItemSource
 import com.homebase.launcher.ui.SelectSurface
 import com.homebase.launcher.ui.Selection
 import com.homebase.launcher.ui.dnd.DragBarHeight
+import com.homebase.launcher.ui.drawer.ProfileTabs
 import com.homebase.launcher.ui.popup.AnimatedOverlay
 import com.homebase.launcher.ui.popup.OneUiEaseIn
 import com.homebase.launcher.ui.popup.OneUiEaseOut
@@ -83,12 +84,18 @@ enum class SelectAction(@param:StringRes val label: Int, @param:DrawableRes val 
 
 /**
  * The bar's buttons for [surface]: on Home, Create folder and Remove (not while the layout is
- * locked, like the app menu's Remove); on the Apps screen, Create folder and Add to Home.
+ * locked, like the app menu's Remove); on the Apps screen, Create folder and Add to Home. On the
+ * Apps screen's Work tab ([workTab]) only Add to Home: the Apps screen's folders are on the
+ * Personal tab, so the Work tab makes none (as dropping an app on another there makes none).
  */
-fun selectionActions(surface: SelectSurface, model: HomeModel): List<SelectAction> = when (surface) {
+fun selectionActions(surface: SelectSurface, model: HomeModel, workTab: Boolean = false): List<SelectAction> = when (surface) {
     SelectSurface.HOME -> listOfNotNull(SelectAction.CREATE_FOLDER, SelectAction.REMOVE.takeUnless { model.settings.lockLayout })
-    SelectSurface.APPS -> listOf(SelectAction.CREATE_FOLDER, SelectAction.ADD_TO_HOME)
+    SelectSurface.APPS -> listOfNotNull(SelectAction.CREATE_FOLDER.takeUnless { workTab }, SelectAction.ADD_TO_HOME)
 }
+
+/** The bar's buttons for [selection], on its surface and, on the Apps screen, its tab. */
+fun selectionActions(selection: Selection, model: HomeModel): List<SelectAction> =
+    selectionActions(selection.surface, model, workTab = ProfileTabs.selectingWorkTab(selection, model))
 
 /** Whether [action] can act on [selection] now: a folder needs two different apps, the others one. */
 fun SelectAction.isEnabled(selection: Selection): Boolean = when (this) {
@@ -104,7 +111,8 @@ fun SelectAction.isEnabled(selection: Selection): Boolean = when (this) {
  *
  * - Create folder: a new folder of the ticked apps (see [HomeActions.folderCreateFromSelection]),
  *   on the Apps screen or on Home's grid pages, which opens to be named. On Home the pages turn to
- *   the page it went on. With no room, One UI's "no space" message.
+ *   the page it went on. With no room, One UI's "no space" message. Not on the Apps screen's Work
+ *   tab, whose folders would show on the Personal tab (see [ProfileTabs]).
  * - Remove (Home): each ticked app leaves its ring, dock slot, grid cell or folder, as the app
  *   menu's Remove does; a ring keeps its last app.
  * - Add to Home (Apps screen): each ticked app goes in the first free cell of Home's grid pages.
@@ -121,6 +129,8 @@ fun SelectionLayer(model: HomeModel, ui: HomeUiState, actions: HomeActions, page
     fun act(selection: Selection, action: SelectAction) {
         // The bar fading out still shows the selection that just ended: its buttons do nothing.
         if (ui.selection !== selection || !action.isEnabled(selection)) return
+        // Nor does a button this selection doesn't offer (Create folder on the Work tab).
+        if (action !in selectionActions(selection, model)) return
         when (action) {
             SelectAction.CREATE_FOLDER -> {
                 val created = createFolder(selection, ui, actions, folderName)
@@ -144,7 +154,7 @@ fun SelectionLayer(model: HomeModel, ui: HomeUiState, actions: HomeActions, page
     ) { selection, progress ->
         SelectionBar(
             selection = selection,
-            actions = selectionActions(selection.surface, model),
+            actions = selectionActions(selection, model),
             onAction = { action -> act(selection, action) },
             modifier = Modifier.graphicsLayer { alpha = progress() },
         )
