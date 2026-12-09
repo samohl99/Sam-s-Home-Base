@@ -774,7 +774,10 @@ private fun HomePageDots(
     } else {
         stringResource(R.string.drawer_page, (pagerState.currentPage + 1).coerceAtMost(pages), pages)
     }
-    val idle = ui.isHomeIdle && !ui.editMode
+    // Derived, and read only in the semantics below: isHomeIdle reads the Apps screen's progress on
+    // every frame while it follows the finger or slides closed, but the dots' semantics update only
+    // when this flips, and the dots don't compose again for it.
+    val idle by remember(ui) { derivedStateOf { ui.isHomeIdle && !ui.editMode } }
     val editLabel = stringResource(R.string.home_edit_action)
     val wallpaperLabel = stringResource(R.string.edit_wallpaper)
     val widgetsLabel = stringResource(R.string.edit_widgets)
