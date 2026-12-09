@@ -23,11 +23,13 @@ import com.homebase.launcher.ui.GridContent
 import com.homebase.launcher.ui.ItemSource
 import com.homebase.launcher.ui.dnd.DropSpot
 import com.homebase.launcher.ui.dnd.MoveResult
+import com.homebase.launcher.ui.drawer.ProfileTabs
 import java.time.Duration
 import org.junit.After
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNull
+import org.junit.Assert.assertSame
 import org.junit.Assert.assertTrue
 import org.junit.Before
 import org.junit.Test
@@ -89,7 +91,7 @@ class HomeViewModelTest {
     private fun ring(pageId: Int) = graph.rings.state.value[pageId]
 
     /** A launcher activity of [pkg] as LauncherApps returns it (its constructor is hidden), like AppRepositoryTest's. */
-    private fun activity(pkg: String, name: String = "Main"): LauncherActivityInfo {
+    private fun activity(pkg: String, name: String = "Main", user: UserHandle = me): LauncherActivityInfo {
         val appInfo = ApplicationInfo().apply {
             packageName = pkg
             enabled = true
@@ -111,7 +113,7 @@ class HomeViewModelTest {
             Class.forName("android.content.pm.LauncherActivityInfoInternal"),
             ClassParameter.from(ActivityInfo::class.java, info),
             ClassParameter.from(states.javaClass, states),
-            ClassParameter.from(UserHandle::class.java, me),
+            ClassParameter.from(UserHandle::class.java, user),
             ClassParameter.from(Boolean::class.javaPrimitiveType, false),
         )
         return ReflectionHelpers.callConstructor(
@@ -420,7 +422,55 @@ class HomeViewModelTest {
         assertEquals(moved.rings, graph.rings.state.value)
     }
 
+    /** A work profile of the phone's user, as AppRepositoryTest adds one. */
+    private fun workProfile(): UserHandle {
+        val userManager = app.getSystemService(UserManager::class.java)
+        shadowOf(userManager).addProfile(Process.myUid() / PER_USER_RANGE, WORK_USER, "Work", FLAG_PROFILE or FLAG_MANAGED_PROFILE)
+        return UserHandle.getUserHandleForUid(WORK_USER * PER_USER_RANGE)
+    }
+
+    /**
+     * With a work profile (the Apps screen has Personal and Work tabs), the Apps screen's folders,
+     * which are on the Personal tab, take no work apps: adding only work apps to one changes
+     * nothing, and of a mix only the personal apps go in. A Home folder takes a work app.
+     */
+    @Test
+    fun appsScreenFolders_takeNoWorkApps_homeFoldersDo() {
+        val work = workProfile()
+        shadowOf(launcherApps).addActivity(work, activity(OFFICE, user = work))
+        val vm = startedWith(CHROME, GMAIL, MAPS, MAIL, NOTES)
+        until("the work app in the model") { vm.model.value.apps.any { it.isWork } }
+        val office = vm.model.value.apps.single { it.isWork }.key
+        val google = layout.folders.values.single { it.name == "Google" }
+        assertTrue(google.id in layout.drawerFolderIds)
+        until("the work app in the Apps screen") { office in layout.drawerOrder }
+
+        val before = layout
+        vm.folderAdd(google.id, listOf(office))
+        assertSame(before, layout)
+
+        vm.folderAdd(google.id, listOf(office, key(MAIL)))
+        assertEquals(google.keys + key(MAIL), layout.folders.getValue(google.id).keys)
+        assertTrue(key(MAIL) !in layout.drawerOrder)
+        // The work app keeps its place on the Work tab.
+        assertTrue(office in layout.drawerOrder)
+        until("the model showing both") { vm.model.value.folders[google.id]?.apps?.any { it.key == key(MAIL) } == true }
+        assertTrue(ProfileTabs.items(vm.model.value.drawer, work = true).any { it.id == office })
+
+        // A Home folder may hold work apps (they're shortcuts there).
+        val home = vm.folderCreate("Home", listOf(key(NOTES), key(CHROME)), inDrawer = false)
+        assertFalse(home in layout.drawerFolderIds)
+        vm.folderAdd(home, listOf(office))
+        assertEquals(listOf(key(NOTES), key(CHROME), office), layout.folders.getValue(home).keys)
+    }
+
     private companion object {
+        // A work profile (UserInfo's hidden flags).
+        const val WORK_USER = 10
+        const val PER_USER_RANGE = 100_000
+        const val FLAG_MANAGED_PROFILE = 0x20
+        const val FLAG_PROFILE = 0x1000
+
         // Stock Galaxy packages that first-run set-up knows (DefaultRingApps, DefaultLayout).
         const val CAMERA = "com.sec.android.app.camera"
         const val PLAY_STORE = "com.android.vending"
@@ -435,5 +485,6 @@ class HomeViewModelTest {
         const val MUSIC = "com.example.music"
         const val TRIAL = "com.example.trial"
         const val NEW_APP = "com.example.newapp"
+        const val OFFICE = "com.example.office"
     }
 }

@@ -8,6 +8,8 @@ import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.onRoot
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performTextInput
+import com.homebase.launcher.data.Folder
+import com.homebase.launcher.data.GridItem
 import com.homebase.launcher.testing.Fixtures
 import com.homebase.launcher.testing.saveAs
 import com.homebase.launcher.ui.PickPurpose
@@ -127,6 +129,50 @@ class AppPickerSheetTest {
         pick(PickPurpose.DockSlot(0), actions)
         compose.onAllNodes(pickerCell("B1")).assertCountEquals(0)
         compose.onAllNodes(pickerCell("B10")).assertCountEquals(1)
+    }
+
+    /**
+     * With a work profile, the Apps screen's folders (on its Personal tab) take no work apps: their
+     * "Add apps" lists neither a work-only app nor the work copy of an app. A Home folder's lists both.
+     */
+    @Test
+    fun folderAdd_appsScreenFolder_listsNoWorkApps_homeFolderDoes() {
+        val workOnly = Fixtures.fakeApps("W", 1, hueOffset = 300f).single().copy(isWork = true)
+        // The work profile's copy of B2: the same name, another key.
+        val workCopy = Fixtures.ringB[1].copy(key = "B1#10", isWork = true)
+        val homeFolder = Folder("folder:home", "Social", keys = Fixtures.others.drop(10).take(2).map { it.key })
+        val base = Fixtures.layout(gridItems = listOf(GridItem("item:home", homeFolder.id, 0, 0)))
+        val actions = FakeHomeActions(
+            layout = base.copy(folders = base.folders + (homeFolder.id to homeFolder)),
+            apps = (Fixtures.allApps + workOnly + workCopy).sortedBy { it.label },
+        )
+        val h = pick(PickPurpose.FolderAdd(Fixtures.folder.id), actions)
+        // Searched for, so that the grid shows them all.
+        compose.onNode(hasSetTextAction()).performTextInput("w1")
+        compose.waitForIdle()
+        compose.onNodeWithText("No results found").assertExists()
+        compose.onNodeWithContentDescription("Clear").performClick()
+        compose.onNode(hasSetTextAction()).performTextInput("b2")
+        compose.waitForIdle()
+        compose.onAllNodes(pickerCell("B2")).assertCountEquals(1)
+        compose.onRoot().saveAs("picker_5_apps_screen_folder_work_profile")
+        compose.onNode(pickerCell("B2")).performClick()
+        compose.onNodeWithText("Done").performClick()
+        compose.waitForIdle()
+        assertTrue("folderAdd:${Fixtures.folder.id}:${Fixtures.ringB[1].key}" in actions.calls)
+
+        h.runOnUi { h.ui.sheet = SheetRequest.PickApp(PickPurpose.FolderAdd(homeFolder.id)) }
+        compose.onNode(hasSetTextAction()).performTextInput("b2")
+        compose.waitForIdle()
+        compose.onAllNodes(pickerCell("B2")).assertCountEquals(2)
+        compose.onNodeWithContentDescription("Clear").performClick()
+        compose.onNode(hasSetTextAction()).performTextInput("w1")
+        compose.waitForIdle()
+        compose.onAllNodes(pickerCell("W1")).assertCountEquals(1)
+        compose.onNode(pickerCell("W1")).performClick()
+        compose.onNodeWithText("Done").performClick()
+        compose.waitForIdle()
+        assertTrue("folderAdd:${homeFolder.id}:${workOnly.key}" in actions.calls)
     }
 
     @Test

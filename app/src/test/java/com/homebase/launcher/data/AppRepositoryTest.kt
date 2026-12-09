@@ -349,6 +349,50 @@ class AppRepositoryTest {
         assertFalse(AppRepository.needsReload(loaded, Configuration(loaded).apply { uiMode = Configuration.UI_MODE_NIGHT_YES or Configuration.UI_MODE_TYPE_NORMAL }))
     }
 
+    /**
+     * Which Configuration.diff bits decode every icon again: none of those a rotation, a window
+     * change, dark mode, a keyboard or text size bring; any bit not known to be harmless does (a
+     * theme may be announced by a bit of Samsung's own), as do a language, density or overlay change.
+     */
+    @Test
+    fun needsIconReload_onlyForChangesThatMayChangeIcons() {
+        val orientation = 0x80
+        val screenLayout = 0x100
+        val uiMode = 0x200
+        val screenSize = 0x400
+        val smallestScreenSize = 0x800
+        val windowConfiguration = 0x20000000
+        val fontScale = 0x40000000
+        val keyboardHidden = 0x20
+        assertFalse(AppRepository.needsIconReload(0))
+        assertFalse(AppRepository.needsIconReload(orientation))
+        assertFalse(AppRepository.needsIconReload(uiMode))
+        assertFalse(AppRepository.needsIconReload(screenSize or smallestScreenSize or screenLayout))
+        assertFalse(AppRepository.needsIconReload(windowConfiguration))
+        // A rotation as the app sees it.
+        assertFalse(AppRepository.needsIconReload(orientation or screenSize or smallestScreenSize or screenLayout or windowConfiguration))
+        assertFalse(AppRepository.needsIconReload(fontScale or keyboardHidden))
+
+        assertTrue(AppRepository.needsIconReload(0x01000000))
+        assertTrue(AppRepository.needsIconReload(0x01000000 or orientation or windowConfiguration))
+        assertTrue(AppRepository.needsIconReload(0x80000000.toInt())) // asset paths: overlays
+        assertTrue(AppRepository.needsIconReload(0x4)) // language
+        assertTrue(AppRepository.needsIconReload(0x1000)) // density
+    }
+
+    /** A rotation or a bigger text size reads nothing again. */
+    @Test
+    fun rotationAndFontScale_dontReload() {
+        val loaded = Configuration(context.resources.configuration).apply { orientation = Configuration.ORIENTATION_PORTRAIT }
+        val rotated = Configuration(loaded).apply {
+            orientation = Configuration.ORIENTATION_LANDSCAPE
+            screenWidthDp = loaded.screenHeightDp
+            screenHeightDp = loaded.screenWidthDp
+        }
+        assertFalse(AppRepository.needsReload(loaded, rotated))
+        assertFalse(AppRepository.needsReload(loaded, Configuration(loaded).apply { fontScale = loaded.fontScale * 1.3f }))
+    }
+
     @After
     fun forgetProfileTypes() = ProfileTypeLauncherApps.types.clear()
 

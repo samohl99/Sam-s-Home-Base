@@ -34,6 +34,7 @@ import androidx.compose.foundation.text.input.clearText
 import androidx.compose.foundation.text.input.setTextAndPlaceCursorAtEnd
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.Immutable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.SideEffect
 import androidx.compose.runtime.Stable
@@ -83,6 +84,7 @@ import com.homebase.launcher.ui.components.HomeDimens
 import com.homebase.launcher.ui.dnd.DragItem
 import com.homebase.launcher.ui.home.PageIndicator
 import kotlin.math.abs
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 
 /**
@@ -123,6 +125,12 @@ internal class AppsScreenState {
     /** The Work tab is chosen (it shows only while the phone has work apps, see [ProfileTabs]). */
     var workTab by mutableStateOf(false)
 
+    /**
+     * "Pause work apps" or "Resume" was tapped and the work apps aren't there yet: the Work tab's
+     * button waits meanwhile (see [WorkAppsRequest]).
+     */
+    var workRequest by mutableStateOf<WorkAppsRequest?>(null)
+
     /** Where the keyboard's search key opens the first result from. */
     val searchBounds = SearchLaunchBounds()
 
@@ -150,6 +158,18 @@ internal class AppsScreenState {
     }
 }
 
+/**
+ * The work apps were asked to be [paused] (or resumed) at [at] ([SystemClock.uptimeMillis]). The
+ * system stops or starts the work profile, then broadcasts it and the app list is read again: the
+ * Work tab's button waits until the work apps get there, or [WorkRequestMillis] at most (resuming
+ * may first ask for the work profile's lock, which can be cancelled), as Launcher3's does.
+ */
+@Immutable
+internal data class WorkAppsRequest(val paused: Boolean, val at: Long)
+
+/** How long the Work tab's button waits at most after a tap (see [WorkAppsRequest]). */
+internal const val WorkRequestMillis = 5_000L
+
 /** [AppDrawer] with the window insets to keep clear of (tests pass fixed ones). */
 @Composable
 internal fun AppsScreen(
@@ -164,7 +184,7 @@ internal fun AppsScreen(
     val context = LocalContext.current
     val visible by remember(ui) { derivedStateOf { ui.drawer.isVisible } }
 
-    // With work apps on the phone, Personal and Work tabs, each with its own pages and search.
+    // With work apps on the phone, Personal and Work tabs, each with its own pages.
     val tabs = remember(model.apps) { ProfileTabs.shown(model.apps) }
     val onWorkTab = tabs && state.workTab
     val items = state.ordered(if (tabs) ProfileTabs.items(model.drawer, onWorkTab) else model.drawer)
@@ -215,10 +235,10 @@ internal fun AppsScreen(
     }
 
     // Built while closed (only when the apps change), not in the first frame of each opening.
-    // With tabs, each searches its own apps.
-    val searchIndex = remember(model.apps, model.settings.hiddenApps, tabs, onWorkTab) {
-        AppSearch.index(if (tabs) ProfileTabs.apps(model.apps, onWorkTab) else model.apps, model.settings.hiddenApps)
-    }
+    // With tabs too it looks through every app, as Launcher3's search does; the chosen tab's apps
+    // come first among equally good matches (the same app in both profiles: this tab's copy).
+    val wholeIndex = remember(model.apps, model.settings.hiddenApps) { AppSearch.index(model.apps, model.settings.hiddenApps) }
+    val searchIndex = remember(wholeIndex, tabs, onWorkTab) { if (tabs) wholeIndex.sortedBy { it.app.isWork != onWorkTab } else wholeIndex }
 
     if (!visible) return
 
@@ -269,6 +289,16 @@ internal fun AppsScreen(
         if (selecting) {
             state.menu = null
             if (state.searching) closeSearch()
+        }
+    }
+    // The pages show the tab the selection is on: started from the search's results (which show
+    // both tabs' apps), it may be the other one.
+    LaunchedEffect(selection) {
+        if (selection != null && tabs && selection.workTab != state.workTab) {
+            state.workTab = selection.workTab
+            state.pendingOrder = null
+            drag.cancel()
+            pagerState.scrollToPage(0)
         }
     }
 
@@ -407,10 +437,19 @@ internal fun AppsScreen(
             if (onWorkTab && pagesShown) {
                 val workApps = remember(model.apps) { model.apps.filter { it.isWork } }
                 val paused = workApps.all { it.profilePaused }
+                val request = state.workRequest
+                LaunchedEffect(request, paused) {
+                    if (request == null) return@LaunchedEffect
+                    if (request.paused != paused) delay(WorkRequestMillis - (SystemClock.uptimeMillis() - request.at))
+                    state.workRequest = null
+                }
                 WorkAppsButton(
                     paused = paused,
-                    enabled = !state.searching && selection == null,
-                    onClick = { workApps.map { it.user }.distinct().forEach { actions.setWorkAppsPaused(it, !paused) } },
+                    enabled = !state.searching && selection == null && request == null,
+                    onClick = {
+                        state.workRequest = WorkAppsRequest(paused = !paused, at = SystemClock.uptimeMillis())
+                        workApps.map { it.user }.distinct().forEach { actions.setWorkAppsPaused(it, !paused) }
+                    },
                     modifier = Modifier
                         .padding(top = 6.dp)
                         .graphicsLayer { alpha = 1f - searchFade.value },
@@ -444,7 +483,7 @@ internal fun AppsScreen(
                     .fillMaxSize()
                     .then(behindMenu)
                     .windowInsetsPadding(insets.union(WindowInsets.ime))
-                    // Below the tabs, which stay to switch what's searched.
+                    // Below the tabs, which stay to switch whose apps come first.
                     .padding(
                         top = 8.dp + if (tabs) DrawerTabDimens.Total else 0.dp,
                         bottom = DrawerDimens.BarHeight + DrawerDimens.BarBottom + 8.dp,

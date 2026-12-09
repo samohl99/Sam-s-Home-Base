@@ -2,6 +2,7 @@ package com.homebase.launcher
 
 import org.robolectric.RuntimeEnvironment
 import com.homebase.launcher.data.DrawerSort
+import com.homebase.launcher.data.Folder
 import com.homebase.launcher.data.GridItem
 import com.homebase.launcher.data.GridMath
 import com.homebase.launcher.data.HomeSettings
@@ -10,6 +11,7 @@ import com.homebase.launcher.data.Refs
 import com.homebase.launcher.testing.Fixtures
 import com.homebase.launcher.ui.DrawerItem
 import com.homebase.launcher.ui.GridContent
+import com.homebase.launcher.ui.drawer.ProfileTabs
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNull
@@ -75,6 +77,51 @@ class HomeModelTest {
         assertNull(GridMath.firstFree(items, 4, 3, 2, 2))
         assertFalse(GridMath.isFree(items, 4, 6, 3, 1, 1, 1))
         assertTrue(GridMath.isFree(items, 4, 6, 0, 0, 4, 2, ignoreId = "a"))
+    }
+
+    /**
+     * With work apps on the phone (Personal and Work tabs), a work app saved in one of the Apps
+     * screen's folders (which are on the Personal tab) shows loose on the Work tab, not in the
+     * folder; its key stays saved there. A Home folder still shows its work app. Without the tabs
+     * the same layout shows it in the Apps screen's folder, as before.
+     */
+    @Test
+    fun workAppInAnAppsScreenFolder_showsLooseOnTheWorkTab() {
+        val work = Fixtures.fakeApps("W", 2, hueOffset = 300f).map { it.copy(isWork = true) }
+        val drawerFolder = Fixtures.folder.copy(keys = Fixtures.folder.keys + work[0].key)
+        val homeFolder = Folder("folder:home", "Social", keys = listOf(Fixtures.others[10].key, work[1].key))
+        val base = Fixtures.layout(gridItems = listOf(GridItem("item:home", homeFolder.id, 0, 0)))
+        val layout = base.copy(folders = mapOf(drawerFolder.id to drawerFolder, homeFolder.id to homeFolder))
+        val model = buildHomeModel((Fixtures.allApps + work).sortedBy { it.label }, emptyMap(), layout, HomeSettings(), emptyMap())
+
+        val tools = model.folders.getValue(drawerFolder.id)
+        assertEquals(Fixtures.others.take(5).map { it.key }, tools.apps.map { it.key })
+        assertEquals(drawerFolder.keys, tools.folder.keys)
+        assertEquals(drawerFolder, model.layout.folders[drawerFolder.id])
+        val workTab = ProfileTabs.items(model.drawer, work = true)
+        assertEquals(work.map { it.key }, workTab.map { it.id })
+        val personalTab = ProfileTabs.items(model.drawer, work = false)
+        assertEquals(drawerFolder.id, personalTab.first().id)
+        assertTrue(personalTab.none { it.id == work[0].key })
+        assertEquals(listOf(Fixtures.others[10].key, work[1].key), model.folders.getValue(homeFolder.id).apps.map { it.key })
+        assertEquals(work[1].key, (model.grid.single().content as GridContent.FolderContent).folder.apps[1].key)
+
+        // No work profile (the same apps, none of them work apps): no tabs, the folder shows it.
+        val personal = (Fixtures.allApps + work.map { it.copy(isWork = false) }).sortedBy { it.label }
+        val noTabs = buildHomeModel(personal, emptyMap(), layout, HomeSettings(), emptyMap())
+        assertEquals(drawerFolder.keys, noTabs.folders.getValue(drawerFolder.id).apps.map { it.key })
+        assertTrue(noTabs.drawer.none { it.id == work[0].key })
+    }
+
+    /** A work app alone in an Apps-screen folder leaves it empty there: the folder doesn't show. */
+    @Test
+    fun appsScreenFolderOfWorkAppsOnly_doesNotShow() {
+        val work = Fixtures.fakeApps("W", 2, hueOffset = 300f).map { it.copy(isWork = true) }
+        val folder = Folder("folder:work", "Office", keys = work.map { it.key })
+        val layout = Fixtures.layout().let { it.copy(folders = it.folders + (folder.id to folder), drawerOrder = it.drawerOrder + folder.id) }
+        val model = buildHomeModel((Fixtures.allApps + work).sortedBy { it.label }, emptyMap(), layout, HomeSettings(), emptyMap())
+        assertTrue(model.drawer.none { it.id == folder.id })
+        assertEquals(work.map { it.key }, ProfileTabs.items(model.drawer, work = true).map { it.id })
     }
 
     @Test

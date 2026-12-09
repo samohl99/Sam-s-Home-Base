@@ -76,6 +76,7 @@ import com.homebase.launcher.ui.PickPurpose
 import com.homebase.launcher.ui.SheetRequest
 import com.homebase.launcher.ui.components.CheckCircle
 import com.homebase.launcher.ui.drawer.AppSearch
+import com.homebase.launcher.ui.drawer.ProfileTabs
 import com.homebase.launcher.ui.popup.OneUiEaseOut
 import com.homebase.launcher.ui.popup.PopupColors
 import com.homebase.launcher.ui.popup.popupColors
@@ -88,7 +89,8 @@ private const val Columns = 4
 /**
  * Choose an app for a ring slot or the dock (tap picks), or several apps to add to a folder
  * (tick them, then Done). One UI style: a full-height sheet with a search field and a
- * four-column grid of apps in alphabetical order.
+ * four-column grid of apps in alphabetical order. A folder of the Apps screen with Personal and
+ * Work tabs lists no work apps: its folders are on the Personal tab.
  */
 @Composable
 fun AppPickerSheet(request: SheetRequest.PickApp, model: HomeModel, ui: HomeUiState, actions: HomeActions) {
@@ -103,7 +105,13 @@ fun AppPickerSheet(request: SheetRequest.PickApp, model: HomeModel, ui: HomeUiSt
         }
     }
     val hidden = model.settings.hiddenApps
-    val apps = remember(model.apps, exclude, hidden) { model.apps.filter { it.key !in exclude && it.key !in hidden } }
+    // The Apps screen's folders are on its Personal tab: they take no work apps (see ProfileTabs).
+    val workApps = remember(purpose, model.layout, model.apps) {
+        purpose !is PickPurpose.FolderAdd || ProfileTabs.folderTakesWorkApps(model.layout, model.apps, purpose.folderId)
+    }
+    val apps = remember(model.apps, exclude, hidden, workApps) {
+        model.apps.filter { it.key !in exclude && it.key !in hidden && (workApps || !it.isWork) }
+    }
     val title = stringResource(
         when (purpose) {
             is PickPurpose.RingReplace -> R.string.popup_picker_replace

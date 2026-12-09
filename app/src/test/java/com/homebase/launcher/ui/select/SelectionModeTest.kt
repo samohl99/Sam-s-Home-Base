@@ -12,6 +12,7 @@ import androidx.compose.ui.test.assertIsOff
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.assertIsOn
 import androidx.compose.ui.test.assertIsSelected
+import androidx.compose.ui.test.hasSetTextAction
 import androidx.compose.ui.test.junit4.createComposeRule
 import androidx.compose.ui.test.longClick
 import androidx.compose.ui.test.onAllNodesWithText
@@ -19,11 +20,13 @@ import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.onRoot
 import androidx.compose.ui.test.performClick
+import androidx.compose.ui.test.performTextInput
 import androidx.compose.ui.test.performTouchInput
 import androidx.compose.ui.test.swipe
 import androidx.compose.ui.unit.dp
 import com.homebase.launcher.HomePages
 import com.homebase.launcher.R
+import com.homebase.launcher.data.AppEntry
 import com.homebase.launcher.data.Folder
 import com.homebase.launcher.data.GridItem
 import com.homebase.launcher.data.HomeSettings
@@ -37,6 +40,7 @@ import com.homebase.launcher.ui.ItemSource
 import com.homebase.launcher.ui.SelectSurface
 import com.homebase.launcher.ui.SelectedItem
 import com.homebase.launcher.ui.Selection
+import com.homebase.launcher.ui.drawer.ProfileTabs
 import com.homebase.launcher.ui.popup.FakeHomeActions
 import com.homebase.launcher.ui.popup.HomeHarness
 import kotlinx.coroutines.launch
@@ -595,30 +599,113 @@ class SelectionModeTest {
     }
 
     /**
-     * Which tab a selection is on comes from its apps: a work app on the Apps screen's pages is on
-     * the Work tab; a personal app, or any app in one of the Apps screen's folders (they're on the
-     * Personal tab), is not. Home has no tabs.
+     * Which tab a selection is on is set when it starts, from the app whose menu it was: a work app
+     * on the Apps screen's pages is on the Work tab; a personal app, or any app in one of the Apps
+     * screen's folders (they're on the Personal tab), is not. Home has no tabs. The bar's buttons
+     * follow [Selection.workTab], not what is ticked.
      */
     @Test
     fun selectionActions_onTheWorkTab() {
         val model = withWorkApps().model
         assertEquals(listOf(SelectAction.ADD_TO_HOME), selectionActions(SelectSurface.APPS, model, workTab = true))
-        fun actionsFor(surface: SelectSurface, key: String, source: ItemSource) =
-            selectionActions(Selection(surface, SelectedItem(key, source)), model)
+        fun actionsFor(surface: SelectSurface, app: AppEntry, source: ItemSource): List<SelectAction> {
+            val workTab = ProfileTabs.startsOnWorkTab(surface, source, app)
+            return selectionActions(Selection(surface, SelectedItem(app.key, source), workTab = workTab), model)
+        }
 
-        assertEquals(listOf(SelectAction.ADD_TO_HOME), actionsFor(SelectSurface.APPS, w[0].key, ItemSource.Drawer))
+        assertEquals(listOf(SelectAction.ADD_TO_HOME), actionsFor(SelectSurface.APPS, w[0], ItemSource.Drawer))
         assertEquals(
             listOf(SelectAction.CREATE_FOLDER, SelectAction.ADD_TO_HOME),
-            actionsFor(SelectSurface.APPS, a[8].key, ItemSource.Drawer),
+            actionsFor(SelectSurface.APPS, a[8], ItemSource.Drawer),
         )
         assertEquals(
             listOf(SelectAction.CREATE_FOLDER, SelectAction.ADD_TO_HOME),
-            actionsFor(SelectSurface.APPS, w[0].key, ItemSource.InFolder(Fixtures.folder.id)),
+            actionsFor(SelectSurface.APPS, w[0], ItemSource.InFolder(Fixtures.folder.id)),
         )
         assertEquals(
             listOf(SelectAction.CREATE_FOLDER, SelectAction.REMOVE),
-            actionsFor(SelectSurface.HOME, w[0].key, ItemSource.Grid("item:w1")),
+            actionsFor(SelectSurface.HOME, w[0], ItemSource.Grid("item:w1")),
         )
+
+        // Started on the Work tab, it stays there whatever is ticked: a personal app ticked meanwhile
+        // (from an open folder, say) doesn't bring Create folder back, and neither does nothing.
+        val work = Selection(SelectSurface.APPS, SelectedItem(w[0].key, ItemSource.Drawer), workTab = true)
+        work.toggle(w[0].key, ItemSource.Drawer)
+        assertEquals(0, work.count)
+        assertEquals(listOf(SelectAction.ADD_TO_HOME), selectionActions(work, model))
+        work.toggle(a[8].key, ItemSource.Drawer)
+        assertEquals(listOf(SelectAction.ADD_TO_HOME), selectionActions(work, model))
+        // And the other way round: the Personal tab's selection keeps Create folder.
+        val personal = Selection(SelectSurface.APPS, SelectedItem(a[8].key, ItemSource.Drawer))
+        personal.toggle(a[8].key, ItemSource.Drawer)
+        personal.toggle(w[0].key, ItemSource.Drawer)
+        assertEquals(listOf(SelectAction.CREATE_FOLDER, SelectAction.ADD_TO_HOME), selectionActions(personal, model))
+    }
+
+    /**
+     * On the Work tab, unticking the only ticked app leaves selection mode on, titled "Select apps";
+     * the bar keeps offering only Add to Home (no greyed Create folder coming and going), and still
+     * does once another work app is ticked.
+     */
+    @Test
+    fun appsScreen_workTab_untickingEverything_keepsTheBarsButtons() {
+        val actions = withWorkApps()
+        val h = HomeHarness(compose, actions).apply { show() }
+        h.openWorkTab()
+        h.select("W1")
+        assertTrue(h.ui.selection!!.workTab)
+        compose.onAllNodesWithText("Create folder").assertCountEquals(0)
+        compose.onNodeWithText("Add to Home").assertExists()
+
+        tap("W1")
+        assertEquals(0, h.ui.selection!!.count)
+        compose.onNodeWithText("Select apps").assertExists()
+        compose.onRoot().saveAs("select_9_work_tab_none_ticked")
+        compose.onAllNodesWithText("Create folder").assertCountEquals(0)
+        compose.onNodeWithText("Add to Home").assertExists()
+
+        tap("W2")
+        compose.onNodeWithText("1 selected").assertExists()
+        compose.onAllNodesWithText("Create folder").assertCountEquals(0)
+        compose.onNodeWithText("Add to Home").assertExists()
+        assertEquals(listOf(SelectedItem(w[1].key, ItemSource.Drawer)), h.ui.selection!!.items)
+    }
+
+    /**
+     * The Apps screen's search looks through both tabs. "Select" on a work app found from the
+     * Personal tab starts selection mode on the Work tab, whose pages show it ticked; the bar has no
+     * Create folder there. A personal app found from the Work tab goes the other way.
+     */
+    @Test
+    fun appsScreen_selectFromSearch_showsTheTabOfTheApp() {
+        val actions = withWorkApps()
+        val h = HomeHarness(compose, actions).apply { show() }
+        h.runOnUi { h.ui.drawer.open(h.scope) }
+        compose.onNodeWithText("Personal").assertIsSelected()
+        compose.onNodeWithText("Search").performClick()
+        compose.onNode(hasSetTextAction()).performTextInput("w2")
+        compose.waitForIdle()
+        h.select("W2")
+
+        val selection = h.ui.selection!!
+        assertEquals(SelectSurface.APPS, selection.surface)
+        assertTrue(selection.workTab)
+        compose.onNodeWithText("Work").assertIsSelected()
+        compose.onNodeWithContentDescription("W2").assertIsDisplayed().assertIsOn()
+        compose.onNodeWithContentDescription("W1").assertIsDisplayed().assertIsOff()
+        compose.onAllNodesWithText("Create folder").assertCountEquals(0)
+        compose.onRoot().saveAs("select_10_work_app_from_search")
+
+        // Back to the Personal tab through a personal app found from the Work tab.
+        h.runOnUi { h.ui.selection = null }
+        compose.onNodeWithText("Search").performClick()
+        compose.onNode(hasSetTextAction()).performTextInput("a10")
+        compose.waitForIdle()
+        h.select("A10")
+        assertFalse(h.ui.selection!!.workTab)
+        compose.onNodeWithText("Personal").assertIsSelected()
+        compose.onNodeWithContentDescription("A10").assertIsDisplayed().assertIsOn()
+        compose.onNodeWithText("Create folder").assertExists()
     }
 
     @Test
