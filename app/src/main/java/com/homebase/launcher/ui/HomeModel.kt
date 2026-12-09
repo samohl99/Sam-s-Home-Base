@@ -147,7 +147,14 @@ interface HomeActions {
     fun gridAdd(ref: String, spanX: Int = 1, spanY: Int = 1, page: Int? = null): Int? = null
     fun gridMove(itemId: String, x: Int, y: Int): Boolean = false
     fun gridResize(itemId: String, spanX: Int, spanY: Int): Boolean = false
+    /** Takes an item off its grid page; a page it leaves empty goes, the pages after it moving down one. */
     fun gridRemove(itemId: String) {}
+    /**
+     * Takes grid page [gridPage] (0 is the first, home page 3) away with everything on it, the
+     * pages after it moving down one (One UI's "Remove page" in edit mode). Its widgets are freed
+     * and its home screen folders deleted. Does nothing while the home screen layout is locked.
+     */
+    fun removeGridPage(gridPage: Int) {}
     fun setSlotWidget(appWidgetId: Int?) {}
 
     // ---- Folders ----

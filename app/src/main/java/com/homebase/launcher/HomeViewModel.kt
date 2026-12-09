@@ -6,13 +6,18 @@ import android.util.Log
 import androidx.lifecycle.AndroidViewModel
 import androidx.lifecycle.viewModelScope
 import com.homebase.launcher.data.AppEntry
+import com.homebase.launcher.data.AppPresence
+import com.homebase.launcher.data.AppRemoval
 import com.homebase.launcher.data.DrawerSort
 import com.homebase.launcher.data.HomeLayout
 import com.homebase.launcher.data.HomeSettings
+import com.homebase.launcher.data.LayoutStore
 import com.homebase.launcher.data.PinnedShortcut
 import com.homebase.launcher.data.PinnedShortcuts
 import com.homebase.launcher.data.Refs
+import com.homebase.launcher.data.RingStore
 import com.homebase.launcher.data.SavedRing
+import com.homebase.launcher.data.SettingsStore
 import com.homebase.launcher.ui.CreatedFolder
 import com.homebase.launcher.ui.DrawerItem
 import com.homebase.launcher.ui.FolderUi
@@ -23,7 +28,11 @@ import com.homebase.launcher.ui.ItemSource
 import com.homebase.launcher.ui.dnd.DropSpot
 import com.homebase.launcher.ui.dnd.MoveResult
 import java.text.Collator
+import kotlinx.coroutines.CoroutineDispatcher
+import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.combine
@@ -68,9 +77,26 @@ class HomeViewModel(application: Application) : AndroidViewModel(application) {
             .flowOn(Dispatchers.Default)
             .stateIn(viewModelScope, SharingStarted.Eagerly, buildHomeModel(null, emptyMap(), HomeLayout(), HomeSettings(), emptyMap()))
 
+    /** Gives up the places of apps uninstalled for good (see [AppRemovals]). */
+    private val removals = AppRemovals(
+        layout = layoutStore,
+        rings = rings,
+        settings = settingsStore,
+        presence = graph.apps.presence,
+        shown = ::shownApps,
+        forget = { keys -> graph.newApps.forget(keys) },
+        scope = viewModelScope,
+    )
+
+    /** Whether [AppRemovals.sweep] has run for this home screen. */
+    private var swept = false
+
     init {
         viewModelScope.launch {
             graph.apps.apps.filterNotNull().filter { it.isNotEmpty() }.collect { apps -> onAppsChanged(apps) }
+        }
+        viewModelScope.launch {
+            graph.apps.removals.collect { removal -> removals.onRemoval(removal) }
         }
         // The home screen is (re)starting: Home Base may have become the default home since the
         // last look, and only then can pinned shortcuts be read.
@@ -80,7 +106,8 @@ class HomeViewModel(application: Application) : AndroidViewModel(application) {
     /**
      * Each time the installed apps change: the first-run defaults (once: rings, dock, the Apps
      * screen's folders and order), then saved items of apps that changed their launcher activity
-     * re-pointed, then new apps added at the end of the Apps screen's custom order.
+     * re-pointed, then new apps added at the end of the Apps screen's custom order. The first
+     * time, apps uninstalled while the home screen wasn't there are also taken off it.
      */
     private suspend fun onAppsChanged(apps: List<AppEntry>) {
         val newRings = LayoutOps.seedRings(rings.state.value, apps)
@@ -89,6 +116,10 @@ class HomeViewModel(application: Application) : AndroidViewModel(application) {
         repointChangedApps(apps)
         val keys = apps.map { it.key }
         layoutStore.update { LayoutOps.appendNewApps(it, keys) }
+        if (!swept) {
+            swept = true
+            removals.sweep(apps)
+        }
     }
 
     /**
@@ -186,7 +217,8 @@ class HomeViewModel(application: Application) : AndroidViewModel(application) {
     /**
      * Places [ref] on grid page [page] if it has room there, else in the first free spot of the
      * grid pages (a new page when they're full). Returns the grid page it went on, or null.
-     * Free cells come from the saved layout: hidden, uninstalled and not yet loaded apps keep theirs.
+     * Free cells come from the saved layout: hidden and not yet loaded apps keep theirs (uninstalled
+     * ones give theirs up: [AppRemovals]).
      */
     fun gridAdd(ref: String, spanX: Int = 1, spanY: Int = 1, page: Int? = null): Int? {
         val ctx = editContext()
@@ -210,8 +242,22 @@ class HomeViewModel(application: Application) : AndroidViewModel(application) {
         return editLayout { l -> LayoutOps.gridResize(l, itemId, spanX, spanY, ctx) }
     }
 
+    /** Takes grid item [itemId] off its page; a page it leaves empty goes ([LayoutOps.gridRemove]). */
     fun gridRemove(itemId: String) {
         layoutStore.update { l -> LayoutOps.gridRemove(l, itemId) }
+    }
+
+    /**
+     * Takes grid page [gridPage] away with everything on it (One UI's "Remove page" in edit mode);
+     * the pages after it move down one. Returns the app widget ids of the widgets that were on it,
+     * for their host to free now that the layout without them is saved. Refused, removing nothing,
+     * while the home screen layout is locked.
+     */
+    fun removeGridPage(gridPage: Int): List<Int> {
+        if (settingsStore.state.value.lockLayout) return emptyList()
+        var widgetIds = emptyList<Int>()
+        layoutStore.update { l -> LayoutOps.removeGridPage(l, gridPage).also { widgetIds = it.widgetIds }.layout }
+        return widgetIds
     }
 
     fun setSlotWidget(appWidgetId: Int?) {
@@ -284,6 +330,159 @@ class HomeViewModel(application: Application) : AndroidViewModel(application) {
 
     private companion object {
         const val TAG = "HomeViewModel"
+    }
+}
+
+/**
+ * Takes apps that are gone for good off the home screen ([LayoutOps.pruneApps]): uninstalled
+ * ([AppRemoval.Package]) or in a profile that was removed ([AppRemoval.ProfileGone]), as it
+ * happens ([onRemoval]; a removed profile is followed until the system has finished removing it),
+ * and once at start for what happened while the home screen wasn't there ([sweep]). Every app is
+ * confirmed gone with the system ([presence], on [io]): an app list that is empty, partial or out
+ * of date never takes anything off. Apps that are hidden, paused, in a locked or paused profile,
+ * or not available for a moment keep their places and their grid cells.
+ * Nothing is taken off while the layout isn't set up yet or couldn't all be read.
+ *
+ * The layout, the rings and the hidden apps are saved one after the other: if the process dies in
+ * between, the next start's [sweep] finishes the job.
+ */
+internal class AppRemovals(
+    private val layout: LayoutStore,
+    private val rings: RingStore,
+    private val settings: SettingsStore,
+    private val presence: AppPresence,
+    /** App keys that show now: installed and not hidden. */
+    private val shown: () -> Set<String>,
+    /** Told the keys of apps that are gone, so installing one again counts as a new app (NewAppsToHome.forget). */
+    private val forget: (Set<String>) -> Unit,
+    /** Where a removed profile is followed until it's gone ([onRemoval]); the home screen's lifetime. */
+    private val scope: CoroutineScope,
+    private val io: CoroutineDispatcher = Dispatchers.IO,
+) {
+
+    /** The look-ups that follow the last removed profile (see [followRemovedProfile]). */
+    private var profileFollowUp: Job? = null
+
+    /** Takes the apps [removal] covers off the home screen. Call on the main thread. */
+    suspend fun onRemoval(removal: AppRemoval) {
+        when (removal) {
+            is AppRemoval.Package -> {
+                val gone = savedKeys(withAppsScreenOrder = true).filterTo(HashSet()) { key ->
+                    LayoutOps.serialOf(key) == removal.userSerial && LayoutOps.packageOf(key) == removal.packageName
+                }
+                takeOff(gone)
+            }
+            AppRemoval.ProfileGone -> {
+                val serials = savedKeys(withAppsScreenOrder = true).mapNotNullTo(HashSet()) { LayoutOps.serialOf(it) }
+                followRemovedProfile(takeOffRemovedProfiles(serials))
+            }
+        }
+    }
+
+    /**
+     * The system announces a removed profile before it has finished removing it: for a while
+     * (seconds, longer for a big profile) the profile can still be found by its serial, though it
+     * shows no apps. So the profiles of [serials] (those that could still be found) are looked up
+     * again a few times, further apart each time, and a profile's apps are taken off once it no
+     * longer exists. A profile that still exists (paused, locked, or just not the removed one) is
+     * never taken off. A new removal starts the look-ups over.
+     */
+    private fun followRemovedProfile(serials: Set<Long>) {
+        profileFollowUp?.cancel()
+        if (serials.isEmpty()) return
+        profileFollowUp = scope.launch {
+            var waiting = serials
+            for (wait in PROFILE_RECHECKS_MS) {
+                delay(wait)
+                waiting = takeOffRemovedProfiles(waiting)
+                if (waiting.isEmpty()) break
+            }
+        }
+    }
+
+    /**
+     * Takes off the apps saved for those of [serials] whose profile no longer exists. Returns the
+     * serials whose profile still does.
+     */
+    private suspend fun takeOffRemovedProfiles(serials: Set<Long>): Set<Long> {
+        if (serials.isEmpty()) return serials
+        val goneUsers = withContext(io) { serials.filterTo(HashSet()) { !presence.userExists(it) } }
+        if (goneUsers.isNotEmpty()) {
+            takeOff(savedKeys(withAppsScreenOrder = true).filterTo(HashSet()) { LayoutOps.serialOf(it) in goneUsers })
+        }
+        return serials - goneUsers
+    }
+
+    /** [gone] forgotten as new apps and taken off the home screen. */
+    private fun takeOff(gone: Set<String>) {
+        if (gone.isEmpty()) return
+        forget(gone)
+        prune(gone)
+    }
+
+    /**
+     * The start-up check: of the apps saved on the home screen (and the hidden ones), those not
+     * in [installed] are looked up one by one, and taken off when their profile no longer exists
+     * or the system says they aren't installed (in a profile that is unlocked and not paused).
+     * Empty pages left between others by older versions go too. Call on the main thread.
+     */
+    suspend fun sweep(installed: List<AppEntry>) {
+        val listed = installed.mapTo(HashSet()) { it.key }
+        val candidates = savedKeys(withAppsScreenOrder = false).filterNot { it in listed }
+        val gone = if (candidates.isEmpty()) emptySet() else withContext(io) { confirmGone(candidates) }
+        if (gone.isNotEmpty()) {
+            Log.i(TAG, "Taking ${gone.size} uninstalled app(s) off the home screen")
+            takeOff(gone)
+        }
+        layout.update { l -> if (l.initialized && !l.loadFailed) LayoutOps.compactGridPages(l) else l }
+    }
+
+    /** Of [keys], the apps the system confirms gone. Blocking. */
+    private fun confirmGone(keys: List<String>): Set<String> {
+        val userGone = HashMap<Long, Boolean>()
+        return keys.filterTo(HashSet()) { key ->
+            val serial = LayoutOps.serialOf(key) ?: return@filterTo false
+            val pkg = LayoutOps.packageOf(key) ?: return@filterTo false
+            userGone.getOrPut(serial) { !presence.userExists(serial) } || presence.isInstalled(pkg, serial) == false
+        }
+    }
+
+    /**
+     * Every app key saved on the home screen (rings, dock, grid pages, every folder) and every
+     * hidden one; with [withAppsScreenOrder], also those only listed in the Apps screen's order.
+     */
+    private fun savedKeys(withAppsScreenOrder: Boolean): Set<String> {
+        val l = layout.state.value
+        val listed = if (withAppsScreenOrder) l else l.copy(drawerOrder = emptyList())
+        return LayoutOps.savedAppKeys(listed, rings.state.value, settings.state.value.hiddenApps)
+    }
+
+    /** [gone] taken off the layout, the rings and the hidden apps, each in one write. */
+    private fun prune(gone: Set<String>) {
+        val ringsBefore = rings.state.value
+        val hiddenBefore = settings.state.value.hiddenApps
+        var pruned: LayoutOps.Pruned? = null
+        layout.update { l ->
+            if (!l.initialized || l.loadFailed) {
+                l
+            } else {
+                LayoutOps.pruneApps(l, ringsBefore, hiddenBefore, gone, shown()).also { pruned = it }.layout
+            }
+        }
+        val result = pruned ?: return
+        val changed = result.rings.filter { (id, ring) -> ringsBefore[id] != ring }
+        if (changed.isNotEmpty()) rings.replace(changed)
+        if (result.hidden != hiddenBefore) settings.update { s -> s.copy(hiddenApps = s.hiddenApps - gone) }
+    }
+
+    companion object {
+        private const val TAG = "AppRemovals"
+
+        /**
+         * The waits between the look-ups that follow a removed profile ([followRemovedProfile]):
+         * about 9 minutes in all, a few binder calls each.
+         */
+        val PROFILE_RECHECKS_MS = listOf(1_000L, 2_000L, 4_000L, 8_000L, 15_000L, 30_000L, 60_000L, 120_000L, 300_000L)
     }
 }
 

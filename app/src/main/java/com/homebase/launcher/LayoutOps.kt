@@ -12,6 +12,7 @@ import com.homebase.launcher.data.Refs
 import com.homebase.launcher.data.SavedRing
 import com.homebase.launcher.ui.CreatedFolder
 import com.homebase.launcher.ui.ItemSource
+import java.util.TreeSet
 
 /**
  * Every edit of the saved home screen besides drag and drop ([LayoutMoves]): pure functions from
@@ -19,8 +20,12 @@ import com.homebase.launcher.ui.ItemSource
  * fakes call the same functions, so what the tests see is what the phone does.
  *
  * [LayoutMoves.Context] says which apps show (installed and not hidden) and how big the grid
- * pages are. Every saved grid item takes its cells, also while its app is hidden, uninstalled or
+ * pages are. Every saved grid item takes its cells, also while its app is hidden, paused or
  * not loaded yet: it shows there again when the app comes back, so nothing may be put on top of it.
+ * An app that is uninstalled for good gives its places up ([pruneApps]).
+ *
+ * Grid pages have no gaps: once a page's last item goes, the pages after it move down one
+ * ([compactGridPages]), like One UI drops an emptied page.
  */
 internal object LayoutOps {
 
@@ -199,7 +204,64 @@ internal object LayoutOps {
         return l.copy(gridItems = l.gridItems.map { if (it.id == itemId) it.copy(spanX = spanX, spanY = spanY) else it })
     }
 
-    fun gridRemove(l: HomeLayout, itemId: String): HomeLayout = l.copy(gridItems = l.gridItems.filterNot { it.id == itemId })
+    /** [l] without grid item [itemId]; a page it leaves empty goes ([compactGridPages]). */
+    fun gridRemove(l: HomeLayout, itemId: String): HomeLayout =
+        compactGridPages(l.copy(gridItems = l.gridItems.filterNot { it.id == itemId }))
+
+    /**
+     * [l] with no empty grid page before the last one holding something: the pages in use are
+     * numbered 0, 1, 2… again, in the same order (empty pages at the end are never kept anyway).
+     * [l] itself when there's no gap. Every edit that can take grid items away ends with this, in
+     * the same write, so an emptied page never stays between the others (One UI drops it).
+     */
+    fun compactGridPages(l: HomeLayout): HomeLayout {
+        val used = l.gridItems.mapTo(TreeSet()) { it.page }
+        if (used.isEmpty() || used.last() == used.size - 1) return l
+        val to = used.withIndex().associate { (i, page) -> page to i }
+        return l.copy(gridItems = l.gridItems.map { it.copy(page = to.getValue(it.page)) })
+    }
+
+    /** A grid page taken away: the new layout and the app widget ids of the widgets that were on it. */
+    data class PageRemoved(val layout: HomeLayout, val widgetIds: List<Int>)
+
+    /**
+     * Grid page [page] taken away with everything on it, the pages after it moving down one (One
+     * UI's "Remove page"). Home screen folders that were on it go with their records (their apps
+     * were only shortcuts there; an Apps screen folder keeps its record). The widgets' ids come
+     * back so their host can free them once the layout is saved; pinned shortcuts are unpinned by
+     * the pins' sync. A page with nothing on it (past the last one) changes nothing.
+     */
+    fun removeGridPage(l: HomeLayout, page: Int): PageRemoved {
+        val on = l.gridItemsOn(page)
+        if (on.isEmpty()) return PageRemoved(l, emptyList())
+        val drawerFolders = l.drawerFolderIds
+        val homeFolders = on.mapNotNullTo(HashSet()) { item -> item.ref.takeIf { Refs.isFolder(it) && it !in drawerFolders } }
+        val out = l.copy(
+            gridItems = l.gridItems.filterNot { it.page == page },
+            folders = l.folders - homeFolders,
+        )
+        return PageRemoved(compactGridPages(out), on.mapNotNull { Refs.widgetId(it.ref) })
+    }
+
+    /**
+     * Where the grid page [page] the home screen was showing went when [old] became [new]: the
+     * page most of its items are on now, when none of them is on [page] any more (the pages before
+     * it moved down: [compactGridPages]). When it had no items left (it was empty, like the page
+     * an item is dropped on past the last one), where the item [landed] picks is, if any. Null
+     * when there's nothing to follow or it's still [page]: the pages stay where they are then
+     * (on the page that took the removed one's place).
+     */
+    fun followedGridPage(old: HomeLayout, new: HomeLayout, page: Int, landed: (GridItem) -> Boolean = { false }): Int? {
+        val ids = old.gridItemsOn(page).mapTo(HashSet()) { it.id }
+        val stayed = new.gridItems.filter { it.id in ids }
+        val to = if (stayed.isNotEmpty()) {
+            if (stayed.any { it.page == page }) return null
+            stayed.groupingBy { it.page }.eachCount().maxBy { it.value }.key
+        } else {
+            new.gridItems.firstOrNull(landed)?.page ?: return null
+        }
+        return to.takeIf { it != page }
+    }
 
     // ---- Folders ----
 
@@ -284,7 +346,8 @@ internal object LayoutOps {
                     }
                 },
             )
-            return Created(out, CreatedFolder(folder.id, first.id))
+            // An app from another page may have been the last thing on it.
+            return Created(compactGridPages(out), CreatedFolder(folder.id, first.id))
         }
         val placed = placeInFirstFreeCell(out, folder.id, 1, 1, ctx, newItemId) ?: return null
         return Created(placed.layout, CreatedFolder(folder.id, placed.item.id))
@@ -330,7 +393,7 @@ internal object LayoutOps {
         val removed = folder.keys.filter { it in keys }
         if (removed.isEmpty()) return l
         val wasInAppsScreen = folderId in l.drawerFolderIds
-        val out = withoutApps(l, folderId, keys)
+        val out = compactGridPages(withoutApps(l, folderId, keys))
         return if (wasInAppsScreen) listInAppsScreen(out, removed) else out
     }
 
@@ -341,7 +404,7 @@ internal object LayoutOps {
     fun folderDelete(l: HomeLayout, folderId: String): HomeLayout {
         val folder = l.folders[folderId] ?: return l
         val wasInAppsScreen = folderId in l.drawerFolderIds
-        val out = dissolve(l, folderId, keep = null)
+        val out = compactGridPages(dissolve(l, folderId, keep = null))
         return if (wasInAppsScreen) listInAppsScreen(out, folder.keys) else out
     }
 
@@ -488,11 +551,65 @@ internal object LayoutOps {
     }
 
     /** "package#userSerial" of an app key ("package/.Activity#userSerial"), or null if it isn't one. */
-    private fun appOf(key: String): String? {
+    fun appOf(key: String): String? {
         val slash = key.indexOf('/')
         val hash = key.lastIndexOf('#')
         if (slash <= 0 || hash < slash) return null
         return key.substring(0, slash) + key.substring(hash)
+    }
+
+    /** The package of an app key ("package/.Activity#userSerial"), or null if it isn't one. */
+    fun packageOf(key: String): String? = appOf(key)?.substringBeforeLast('#')
+
+    /** The user profile serial of an app key ("package/.Activity#userSerial"), or null if it isn't one. */
+    fun serialOf(key: String): Long? = appOf(key)?.substringAfterLast('#')?.toLongOrNull()
+
+    // ---- Apps uninstalled for good ----
+
+    /** The home screen after [pruneApps]. */
+    data class Pruned(val layout: HomeLayout, val rings: Map<Int, SavedRing>, val hidden: Set<String>)
+
+    /**
+     * Takes the apps [removed] (app keys of apps uninstalled for good, or of a profile that was
+     * removed) off the home screen, like One UI and Launcher3 do:
+     * - their grid page items go, and so does a page left empty ([compactGridPages]);
+     * - they leave every folder: one left with a single app is dissolved, that app taking its
+     *   cell (or its place in the Apps screen), and one left empty goes with its cells;
+     * - their dock slots are emptied;
+     * - they leave the rings; a ring whose front app went keeps the app that had slid into its
+     *   place in front ([shownFront] among [shown], the apps that show), so it doesn't turn;
+     * - they're no longer hidden.
+     * The Apps screen's custom order keeps them, so an app installed again goes back to its place
+     * there (one that was in a folder comes back at the end). Apps that are only hidden, paused or
+     * not available for a moment are never [removed]: they keep their places.
+     */
+    fun pruneApps(
+        l: HomeLayout,
+        rings: Map<Int, SavedRing>,
+        hidden: Set<String>,
+        removed: Set<String>,
+        shown: Set<String>,
+    ): Pruned {
+        if (removed.isEmpty()) return Pruned(l, rings, hidden)
+        var out = l.copy(
+            gridItems = l.gridItems.filterNot { it.ref in removed },
+            dock = l.dock.map { key -> key?.takeUnless { it in removed } },
+        )
+        l.folders.values.filter { f -> f.keys.any { it in removed } }.forEach { f -> out = withoutApps(out, f.id, removed) }
+        val stillShown = shown - removed
+        val prunedRings = rings.mapValues { (_, ring) ->
+            if (ring.keys.none { it in removed } && ring.frontKey !in removed) {
+                ring
+            } else {
+                val front = if (ring.frontKey in removed) {
+                    shownFront(ring.keys, ring.frontKey, stillShown)?.takeUnless { it in removed }
+                } else {
+                    ring.frontKey
+                }
+                SavedRing(ring.keys.filterNot { it in removed }, front)
+            }
+        }
+        return Pruned(compactGridPages(out), prunedRings, hidden - removed)
     }
 
     /**

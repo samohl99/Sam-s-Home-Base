@@ -22,15 +22,21 @@ import com.homebase.launcher.ui.dnd.MoveResult
  * - Rings and the dock hold apps only. A full ring (one showing its maximum) refuses with
  *   [MoveResult.NO_ROOM]; apps saved on a ring that don't show now give up their places.
  * - Dock onto dock swaps. Anything else onto a dock app takes its slot, and the dock app goes
- *   where the dragged app was if that was a ring, a widget page cell or a home screen folder
- *   (an app added from the Apps screen replaces it).
- * - On a grid page an item needs free cells (also those of hidden or uninstalled apps' items,
- *   which keep them); an app dropped onto an app makes a folder of the two, onto a folder joins it.
+ *   where the dragged app was if that was a ring, a widget page cell or a home screen folder.
+ *   An app added from the Apps screen (or one of its folders) is refused there: it goes into an
+ *   empty slot, so no dock app leaves the home screen unseen. A slot held by an app that doesn't
+ *   show now (hidden or uninstalled) counts as empty: its app gives the slot up and goes nowhere,
+ *   as on the rings, instead of turning into an invisible item where the dragged app was.
+ * - On a grid page an item needs free cells (also those of hidden, paused or not yet loaded apps'
+ *   items, which keep them; uninstalled apps give theirs up, see [LayoutOps.pruneApps]); an app
+ *   dropped onto an app makes a folder of the two, onto a folder joins it.
  *   An item can go on a new page after the last one holding something.
  * - A shortcut another app pinned moves between grid cells and to Remove only: it never goes on
  *   a ring or the dock, never joins a folder, and nothing joins it.
  * - A ring keeps the app at its front unless that app is the one moving; then the app that slides
  *   into its place is in front (so the ring never seems to spin after a drop).
+ * - A grid page the move leaves empty goes, the pages after it moving down one
+ *   ([LayoutOps.compactGridPages]); only once it's dropped, never while it's dragged.
  */
 object LayoutMoves {
 
@@ -80,6 +86,8 @@ object LayoutMoves {
         }
         if (to is DropSpot.Dock && to.slot !in 0 until HomeLayout.DOCK_SLOTS) return refused
         if (to is DropSpot.Dock && from is ItemSource.Dock && from.slot == to.slot) return Result.Moved(layout, rings)
+        // An app added from the Apps screen never pushes a dock app off the home screen.
+        if (copy && to is DropSpot.Dock && shownDockApp(layout, to.slot, ref, ctx) != null) return refused
         if (to is DropSpot.Cell && from is ItemSource.InFolder) {
             // Back onto its own folder: nothing to do (and taking it out could dissolve the folder).
             val onto = showingGrid(layout, ctx).firstOrNull { it.page == to.page && it.overlaps(to.x, to.y, 1, 1) }
@@ -102,7 +110,7 @@ object LayoutMoves {
                     l = l.copy(gridItems = l.gridItems.filterNot { it.id == from.itemId })
                 }
                 is ItemSource.InFolder -> {
-                    val displaced = (to as? DropSpot.Dock)?.let { l.dock[it.slot] }?.takeIf { it != ref }
+                    val displaced = (to as? DropSpot.Dock)?.let { shownDockApp(l, it.slot, ref, ctx) }
                     val folder = l.folders.getValue(from.folderId)
                     l = if (displaced != null && displaced !in folder.keys) {
                         // Onto a dock app: the two swap, the dock app going into the folder.
@@ -126,12 +134,13 @@ object LayoutMoves {
                 r[to.pageId] = insertIntoRing(r[to.pageId], ref, to.index, ctx, max)
             }
             is DropSpot.Dock -> {
+                // An app that doesn't show (hidden, uninstalled) just gives its slot up.
+                val displaced = shownDockApp(l, to.slot, ref, ctx)
                 val dock = l.dock.toMutableList()
-                val displaced = dock[to.slot]
                 dock[to.slot] = ref
                 if (from is ItemSource.Dock) {
                     dock[from.slot] = displaced // swap
-                } else if (displaced != null && displaced != ref && !copy) {
+                } else if (displaced != null && !copy) {
                     // The dock app takes the dragged app's old place, when that place still exists.
                     when (from) {
                         is ItemSource.Ring -> {
@@ -153,8 +162,13 @@ object LayoutMoves {
             }
             is DropSpot.Cell -> l = placeOnGrid(l, ref, to, gridHole, ctx) ?: return refused
         }
-        return Result.Moved(l, r)
+        // Once it has landed (its target page worked out above), a page it left empty goes.
+        return Result.Moved(LayoutOps.compactGridPages(l), r)
     }
+
+    /** The app in dock slot [slot] that a drop of [ref] there would displace: one that shows, other than [ref]. */
+    private fun shownDockApp(l: HomeLayout, slot: Int, ref: String, ctx: Context): String? =
+        l.dock.getOrNull(slot)?.takeIf { it != ref && it in ctx.shown }
 
     /** The apps a ring shows, in order: installed and not hidden, up to its maximum. */
     fun displayed(ring: SavedRing?, ctx: Context, max: Int): List<String> = LayoutOps.displayed(ring, ctx.shown, max)

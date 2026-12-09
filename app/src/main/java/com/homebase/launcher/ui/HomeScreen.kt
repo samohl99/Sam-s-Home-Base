@@ -82,11 +82,14 @@ import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.homebase.launcher.AppHomeActions
 import com.homebase.launcher.HomePages
 import com.homebase.launcher.HomeViewModel
+import com.homebase.launcher.LayoutOps
 import com.homebase.launcher.R
 import com.homebase.launcher.RingPageUi
 import com.homebase.launcher.ScreenLockService
 import com.homebase.launcher.data.AppEntry
 import com.homebase.launcher.data.BadgeStyle
+import com.homebase.launcher.data.GridItem
+import com.homebase.launcher.data.HomeLayout
 import com.homebase.launcher.settings.OneUiDialog
 import com.homebase.launcher.settings.OneUiTheme
 import com.homebase.launcher.ui.components.HomeDimens
@@ -408,6 +411,54 @@ private fun showPlacedWidget(ui: HomeUiState, pagerState: PagerState, scope: Cor
 /** How long to wait for a new page holding a just-placed widget to show up in the pager. */
 private const val PLACED_PAGE_WAIT_MILLIS = 3_000L
 
+/** The layout and pager page [KeepShownGridPage] saw last (not state: only its SideEffect reads it). */
+private class ShownGridPage {
+    var layout: HomeLayout? = null
+    var page = 0
+}
+
+/**
+ * Keeps the pages on what they show when grid pages before it go ([LayoutOps.compactGridPages]):
+ * when [layout] changes and the items of the grid page showing are on another page now, the pager
+ * moves there in the same frame, so nothing seems to move. An item just dropped on an empty page
+ * is followed the same way while it settles. When the page showing itself went, the pages stay
+ * where they are (the pager keeps the page within its new count). Not while something is being
+ * dragged: then only holding it at an edge turns the page. Edit mode's empty "+" pages
+ * ([HomeUiState.minGridPages]) shrink with the saved ones, so no extra empty page is left over.
+ */
+@Composable
+private fun KeepShownGridPage(layout: HomeLayout, pagerState: PagerState, ui: HomeUiState) {
+    val last = remember { ShownGridPage() }
+    val page = pagerState.currentPage
+    SideEffect {
+        val old = last.layout
+        var shown = page
+        if (old != null && old !== layout) {
+            val dnd = ui.dnd
+            val landed = landedItem(dnd.session?.takeIf { dnd.isSettling }, old)
+            val to = HomePages.gridPageOf(last.page)?.let { LayoutOps.followedGridPage(old, layout, it, landed) }
+            if (to != null && !dnd.isDragging) {
+                shown = HomePages.pagerPageOf(to)
+                pagerState.requestScrollToPage(shown)
+            }
+            val gone = old.gridPageCount - layout.gridPageCount
+            if (gone > 0 && ui.minGridPages > 0) ui.minGridPages = (ui.minGridPages - gone).coerceAtLeast(0)
+        }
+        last.layout = layout
+        last.page = shown
+    }
+}
+
+/** Picks, in the new layout, the grid item [session] just dropped (while it settles); nothing without one. */
+private fun landedItem(session: DragSession?, old: HomeLayout): (GridItem) -> Boolean {
+    if (session == null) return { false }
+    val from = session.source
+    if (from is ItemSource.Grid) return { item -> item.id == from.itemId }
+    // From elsewhere it's a new grid item.
+    val ref = session.item.ref
+    return { item -> item.ref == ref && old.gridItems.none { it.id == item.id } }
+}
+
 /** Home pages, page dots and the dock (or the edit-mode buttons). */
 @Composable
 internal fun HomeContent(
@@ -439,6 +490,9 @@ internal fun HomeContent(
         ui.popup = AppPopupRequest(app, bounds, source)
         ui.dnd.arm(DragItem.App(app), source, bounds, sourcePage = page)
     }
+
+    // Grid pages before the one showing may go (emptied): the pages keep showing the same items.
+    KeepShownGridPage(model.layout, pagerState, ui)
 
     val pages = remember { CoordinatesHolder() }
     val clearancePx = with(LocalDensity.current) { DragRoomClearance.toPx() }

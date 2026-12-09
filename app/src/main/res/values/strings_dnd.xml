@@ -4,4 +4,5 @@
     <string name="dnd_layout_locked">Home screen layout is locked.</string>
     <string name="dnd_no_room_ring">No more room on this ring.</string>
     <string name="dnd_ring_apps_only">Only apps can go on the ring.</string>
+    <string name="dnd_dock_slot_taken">Drop it on an empty space in the dock.</string>
 </resources>
