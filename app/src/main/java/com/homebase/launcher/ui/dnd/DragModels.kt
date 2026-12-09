@@ -31,6 +31,13 @@ sealed interface DropSpot {
 
     /** Off the home screen (the "Remove" target at the top). */
     data object Remove : DropSpot
+
+    /**
+     * Inside open folder [folderId], at [index] among the apps it shows (0 is the first; the
+     * dragged app counts once, where it ends up). Only an app of that same folder goes here: it
+     * changes places, the apps in between shifting along (One UI's rearranging in a folder).
+     */
+    data class FolderPos(val folderId: String, val index: Int) : DropSpot
 }
 
 /** How a move went. */
@@ -85,7 +92,11 @@ class DragSession(
     val sourcePage: Int?,
     /** It's added, not moved: it came from the Apps screen or one of its folders. */
     val isCopy: Boolean,
-    /** Where it flies back to when it can't be dropped (the folder icon, for an app from an open folder). */
+    /**
+     * Where it flies back to when it can't be dropped or the touch is cancelled: the folder icon
+     * for an app from a folder that has closed meanwhile (while the folder is still open, the app
+     * goes back into its own cell there).
+     */
     val returnTo: Rect = origin,
 ) {
     val app: AppEntry? get() = (item as? DragItem.App)?.app

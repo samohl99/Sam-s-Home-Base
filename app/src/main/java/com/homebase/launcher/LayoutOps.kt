@@ -372,8 +372,44 @@ internal object LayoutOps {
 
     fun folderSetColor(l: HomeLayout, folderId: String, color: Int) = updateFolder(l, folderId) { it.copy(color = color) }
 
-    fun folderAdd(l: HomeLayout, folderId: String, keys: List<String>) =
-        updateFolder(l, folderId) { it.copy(keys = (it.keys + keys).distinct()) }
+    /**
+     * [keys] added at the end of folder [folderId] (its "+" tile, or an app dropped on it in the
+     * Apps screen). In the Apps screen an app has one place, as when a folder is made there: the
+     * apps leave the Apps screen's other folders (one left with a single app is dissolved, that
+     * app taking its place) and their own places in its order. A home screen folder may hold an
+     * app that is elsewhere on Home too (they're shortcuts there): nothing else changes then.
+     */
+    fun folderAdd(l: HomeLayout, folderId: String, keys: List<String>): HomeLayout {
+        if (folderId !in l.folders) return l
+        var out = updateFolder(l, folderId) { it.copy(keys = (it.keys + keys).distinct()) }
+        val drawerFolders = l.drawerFolderIds
+        if (folderId in drawerFolders) {
+            val added = keys.toHashSet()
+            out = out.copy(drawerOrder = out.drawerOrder.filter { it !in added })
+            drawerFolders.forEach { id -> if (id != folderId) out = withoutApps(out, id, added) }
+        }
+        return out
+    }
+
+    /**
+     * App [key] moved to [index] among the apps folder [folderId] shows ([shown]: installed and not
+     * hidden), the others shifting along: it goes before the [index]th of the other apps that show,
+     * or after the last of them. Apps that don't show keep their places among the rest. [l] itself
+     * when the folder doesn't hold [key] or nothing changes.
+     */
+    fun folderMove(l: HomeLayout, folderId: String, key: String, index: Int, shown: Set<String>): HomeLayout {
+        val folder = l.folders[folderId] ?: return l
+        if (key !in folder.keys) return l
+        val rest = folder.keys.filter { it != key }.toMutableList()
+        val others = rest.filter { it in shown }
+        val i = index.coerceIn(0, others.size)
+        when {
+            i < others.size -> rest.add(rest.indexOf(others[i]), key)
+            others.isNotEmpty() -> rest.add(rest.indexOf(others.last()) + 1, key)
+            else -> rest.add(key)
+        }
+        return if (rest == folder.keys) l else l.copy(folders = l.folders + (folderId to folder.copy(keys = rest)))
+    }
 
     /**
      * [key] taken out of folder [folderId]; a folder left with one app is dissolved and that app

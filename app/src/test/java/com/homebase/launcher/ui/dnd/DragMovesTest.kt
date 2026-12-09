@@ -230,6 +230,61 @@ class DragMovesTest {
         assertTrue("folder:home" !in l.folders)
     }
 
+    // ---- Rearranging an open folder ----
+
+    @Test
+    fun inAHomeScreenFolder_anAppChangesPlaces_andTheFolderKeepsEveryApp() {
+        val before = layout.state.value
+        assertEquals(MoveResult.MOVED, move("f0", ItemSource.InFolder(homeFolder.id), DropSpot.FolderPos(homeFolder.id, 2)))
+        val l = layout.state.value
+        // Only the order changed: same cell, same rings, nothing added or taken anywhere.
+        assertEquals(before.copy(folders = before.folders + (homeFolder.id to homeFolder.copy(keys = listOf("f1", "f2", "f0")))), l)
+        assertEquals(homeCounts(before, rings.state.value), homeCounts(l, rings.state.value))
+
+        assertEquals(MoveResult.MOVED, move("f0", ItemSource.InFolder(homeFolder.id), DropSpot.FolderPos(homeFolder.id, 0)))
+        assertEquals(listOf("f0", "f1", "f2"), layout.state.value.folders.getValue(homeFolder.id).keys)
+    }
+
+    @Test
+    fun inAnAppsScreenFolder_anAppChangesPlaces_insteadOfBeingCopied() {
+        val before = layout.state.value
+        val ringsBefore = rings.state.value
+        assertEquals(MoveResult.MOVED, move("t0", ItemSource.InFolder(drawerFolder.id), DropSpot.FolderPos(drawerFolder.id, 1)))
+        val l = layout.state.value
+        assertEquals(before.copy(folders = before.folders + (drawerFolder.id to drawerFolder.copy(keys = listOf("t1", "t0")))), l)
+        assertEquals(ringsBefore, rings.state.value)
+    }
+
+    @Test
+    fun inAFolder_droppedBackInItsPlace_changesNothing() {
+        val before = layout.state.value
+        assertEquals(MoveResult.MOVED, move("f1", ItemSource.InFolder(homeFolder.id), DropSpot.FolderPos(homeFolder.id, 1)))
+        // Past the end is the last place.
+        assertEquals(MoveResult.MOVED, move("f2", ItemSource.InFolder(homeFolder.id), DropSpot.FolderPos(homeFolder.id, 9)))
+        assertEquals(before, layout.state.value)
+    }
+
+    @Test
+    fun aFolderPlace_takesOnlyThatFoldersOwnApps() {
+        val before = layout.state.value
+        val ringsBefore = rings.state.value
+        assertEquals(MoveResult.REFUSED, move("t0", ItemSource.InFolder(drawerFolder.id), DropSpot.FolderPos(homeFolder.id, 0)))
+        assertEquals(MoveResult.REFUSED, move("a1", ItemSource.Ring(ring0.id), DropSpot.FolderPos(homeFolder.id, 0)))
+        assertEquals(MoveResult.REFUSED, move("folder:home", ItemSource.Grid("item:f"), DropSpot.FolderPos(homeFolder.id, 0)))
+        // Not (or no longer) in that folder.
+        assertEquals(MoveResult.REFUSED, move("g0", ItemSource.InFolder(homeFolder.id), DropSpot.FolderPos(homeFolder.id, 0)))
+        assertEquals(before, layout.state.value)
+        assertEquals(ringsBefore, rings.state.value)
+    }
+
+    @Test
+    fun inAFolderWithAHiddenApp_theHiddenAppKeepsItsPlaceAmongTheOthers() {
+        // f1 doesn't show: places count the apps that do (f0, f2), so place 1 is after f2.
+        val hidden = ctx.copy(shown = ctx.shown - "f1")
+        assertEquals(MoveResult.MOVED, moves.move("f0", ItemSource.InFolder(homeFolder.id), DropSpot.FolderPos(homeFolder.id, 1), hidden))
+        assertEquals(listOf("f1", "f2", "f0"), layout.state.value.folders.getValue(homeFolder.id).keys)
+    }
+
     @Test
     fun anItemThatIsNotWhereItWasSaid_isRefused() {
         val before = reload()
