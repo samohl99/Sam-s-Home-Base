@@ -229,11 +229,12 @@ internal object LayoutOps {
      * UI's "Remove page"). Home screen folders that were on it go with their records (their apps
      * were only shortcuts there; an Apps screen folder keeps its record). The widgets' ids come
      * back so their host can free them once the layout is saved; pinned shortcuts are unpinned by
-     * the pins' sync. A page with nothing on it (past the last one) changes nothing.
+     * the pins' sync. A page with nothing on it goes too when pages after it hold something
+     * ([compactGridPages]); past the last one it changes nothing.
      */
     fun removeGridPage(l: HomeLayout, page: Int): PageRemoved {
         val on = l.gridItemsOn(page)
-        if (on.isEmpty()) return PageRemoved(l, emptyList())
+        if (on.isEmpty()) return PageRemoved(compactGridPages(l), emptyList())
         val drawerFolders = l.drawerFolderIds
         val homeFolders = on.mapNotNullTo(HashSet()) { item -> item.ref.takeIf { Refs.isFolder(it) && it !in drawerFolders } }
         val out = l.copy(
@@ -350,7 +351,9 @@ internal object LayoutOps {
             return Created(compactGridPages(out), CreatedFolder(folder.id, first.id))
         }
         val placed = placeInFirstFreeCell(out, folder.id, 1, 1, ctx, newItemId) ?: return null
-        return Created(placed.layout, CreatedFolder(folder.id, placed.item.id))
+        // A home folder whose apps were all picked went with its cell, maybe the last thing on its
+        // page. Item ids stay as they are, so the new folder's is still found.
+        return Created(compactGridPages(placed.layout), CreatedFolder(folder.id, placed.item.id))
     }
 
     /**

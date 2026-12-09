@@ -424,17 +424,22 @@ internal fun HomeScreenContent(
         derivedStateOf { ui.folder != null || ui.sheet != null || ui.drawer.isOpen || removePageAsked != null }
     }
 
-    // Edit mode's trash above grid page `page`: an empty page goes at once, one with something on
-    // it asks first (RemovePageDialog).
+    // Edit mode's trash above grid page `page`: a page that shows something asks first
+    // (RemovePageDialog); one that looks empty goes at once.
     val onRemovePage: (Int) -> Unit = remember(ui) {
         { page ->
-            val layout = currentModel.layout
+            val now = currentModel
+            val layout = now.layout
             val items = layout.gridItemsOn(page)
+            // What the page draws: not hidden apps, apps of a profile that isn't listed, or folders
+            // all of whose apps are hidden. While the apps load, whatever is saved counts as shown.
+            val shown = items.isNotEmpty() && (now.loading || now.grid.any { it.item.page == page })
             when {
                 !ui.editMode || ui.dnd.isActive -> Unit
-                items.isNotEmpty() -> removePageAsked = RemovePageAsk(page, items.mapTo(HashSet()) { it.id })
+                shown -> removePageAsked = RemovePageAsk(page, items.mapTo(HashSet()) { it.id })
                 // An empty page added with "+": it was never saved, it just stops being shown.
                 page >= layout.gridPageCount -> ui.minGridPages = (ui.minGridPages - 1).coerceAtLeast(layout.gridPageCount)
+                // It looks empty: empty, left between others, or holding only what doesn't show.
                 else -> currentActions.removeGridPage(page)
             }
         }
@@ -655,11 +660,16 @@ internal fun HomeContent(
             addPageAt = if (addPage) HomePages.pagerPageOf(gridPages) else null,
             // "+": an empty page after the last one (shown until edit mode ends, kept once it holds something).
             onAddPage = { ui.minGridPages = HomePages.gridPages(model.layout, ui) + 1 },
-            // The trash: on a page with something on it (unless the layout is locked) or an empty
-            // page added with "+". Not on the first grid page while it's the only one and empty.
+            // The trash: on a saved page that holds something or comes before one that does
+            // (unless the layout is locked), or an empty page added with "+". Not on the first grid
+            // page while it's the only one and empty.
             removablePage = { page ->
                 val layout = model.layout
-                if (page >= layout.gridPageCount) page < ui.minGridPages else !model.settings.lockLayout && layout.gridItemsOn(page).isNotEmpty()
+                if (page >= layout.gridPageCount) {
+                    page < ui.minGridPages
+                } else {
+                    !model.settings.lockLayout && (layout.gridItemsOn(page).isNotEmpty() || layout.gridItems.any { it.page > page })
+                }
             },
             pageControls = ui.editMode && !ui.dnd.isActive,
             onRemovePage = onRemovePage,

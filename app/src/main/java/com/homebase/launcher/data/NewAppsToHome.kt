@@ -1,10 +1,12 @@
 package com.homebase.launcher.data
 
 import android.content.Context
-import androidx.core.content.edit
+import android.content.SharedPreferences
+import android.util.Log
 import com.homebase.launcher.LayoutMoves
 import com.homebase.launcher.LayoutOps
 import com.homebase.launcher.R
+import java.util.concurrent.atomic.AtomicInteger
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.flow.Flow
@@ -25,6 +27,10 @@ import kotlinx.coroutines.launch
  * added while the setting is off or the Home screen layout is locked, when it's hidden, or when it
  * is already on the Home screen (rings, dock, grid pages or a folder there); it's remembered all
  * the same, so it isn't added later either.
+ *
+ * What it has seen is read from its file once and then kept in memory; each change is saved
+ * through [StoreWriter], after the layout write that placed the new apps, so the file never says
+ * an app was seen before the disk has the layout that put it on the Home screen.
  */
 class NewAppsToHome(
     context: Context,
@@ -37,6 +43,21 @@ class NewAppsToHome(
     private val folderName = context.getString(R.string.drawer_new_folder)
     private var job: Job? = null
 
+    /**
+     * Guards the seen sets: [onApps] runs on the main thread, [stillSeen] is asked from a
+     * background thread.
+     */
+    private val lock = Any()
+
+    /** Whether [seenKeys] and [seenPackages] were read from the file yet ([load]). */
+    private var loaded = false
+
+    /** App keys seen so far; null until the first list of apps. */
+    private var seenKeys: Set<String>? = null
+
+    /** Packages seen so far, as "package#userSerial" ([AppEntry.badgeKey]); null until the first list. */
+    private var seenPackages: Set<String>? = null
+
     /** Starts following the installed apps in [scope]; calling it again does nothing. */
     fun start(scope: CoroutineScope) {
         if (job != null) return
@@ -48,21 +69,22 @@ class NewAppsToHome(
 
     /** Handles one list of installed apps: adds the new ones to the Home screen, then remembers them all. */
     internal fun onApps(installed: List<AppEntry>) {
-        val seen = prefs.getStringSet(KEY_APPS, null)
-        val seenApps = prefs.getStringSet(KEY_PACKAGES, null)
-        if (seen != null && seenApps != null) {
-            val s = settings.state.value
-            val toAdd = if (s.addNewAppsToHome && !s.lockLayout) {
-                newApps(installed, seen, seenApps, s.hiddenApps, homeAppKeys(layout.state.value, rings.state.value))
-            } else {
-                emptyList()
+        synchronized(lock) {
+            load()
+            val seen = seenKeys
+            val seenApps = seenPackages
+            if (seen != null && seenApps != null) {
+                val s = settings.state.value
+                val toAdd = if (s.addNewAppsToHome && !s.lockLayout) {
+                    newApps(installed, seen, seenApps, s.hiddenApps, homeAppKeys(layout.state.value, rings.state.value))
+                } else {
+                    emptyList()
+                }
+                // Queued before the seen sets below, so it reaches the disk first.
+                if (toAdd.isNotEmpty()) place(toAdd, s)
+                if (installed.all { it.key in seen && it.badgeKey in seenApps }) return
             }
-            if (toAdd.isNotEmpty()) place(toAdd, s)
-            if (installed.all { it.key in seen && it.badgeKey in seenApps }) return
-        }
-        prefs.edit {
-            putStringSet(KEY_APPS, seen.orEmpty() + installed.map { it.key })
-            putStringSet(KEY_PACKAGES, seenApps.orEmpty() + installed.map { it.badgeKey })
+            save(seen.orEmpty() + installed.map { it.key }, seenApps.orEmpty() + installed.map { it.badgeKey })
         }
     }
 
@@ -73,19 +95,66 @@ class NewAppsToHome(
      */
     fun forget(keys: Collection<String>) {
         if (keys.isEmpty()) return
-        val seen = prefs.getStringSet(KEY_APPS, null) ?: return
-        val seenApps = prefs.getStringSet(KEY_PACKAGES, null) ?: return
-        val apps = keys.mapNotNullTo(HashSet()) { LayoutOps.appOf(it) }
-        val keptSeen = seen - keys.toSet()
-        val keptApps = seenApps - apps
-        if (keptSeen.size == seen.size && keptApps.size == seenApps.size) return
-        // "#<serial>" stands for a profile all of whose known apps were forgotten (no package is "").
-        val users = seenApps.mapTo(HashSet()) { it.substringAfterLast('#') }
-        val stillKnown = keptApps.mapTo(HashSet()) { it.substringAfterLast('#') }
-        prefs.edit {
-            putStringSet(KEY_APPS, keptSeen)
-            putStringSet(KEY_PACKAGES, keptApps + (users - stillKnown).map { "#$it" })
+        synchronized(lock) {
+            load()
+            val seen = seenKeys ?: return
+            val seenApps = seenPackages ?: return
+            val apps = keys.mapNotNullTo(HashSet()) { LayoutOps.appOf(it) }
+            val keptSeen = seen - keys.toSet()
+            val keptApps = seenApps - apps
+            if (keptSeen.size == seen.size && keptApps.size == seenApps.size) return
+            // "#<serial>" stands for a profile all of whose known apps were forgotten (no package is "").
+            val users = seenApps.mapTo(HashSet()) { it.substringAfterLast('#') }
+            val stillKnown = keptApps.mapTo(HashSet()) { it.substringAfterLast('#') }
+            save(keptSeen, keptApps + (users - stillKnown).map { "#$it" })
         }
+    }
+
+    /**
+     * Of [keys] (app keys), those still remembered as seen, by key or by their package in that
+     * profile: the ones [forget] would still change something for. Any thread.
+     */
+    fun stillSeen(keys: Collection<String>): Set<String> {
+        if (keys.isEmpty()) return emptySet()
+        synchronized(lock) {
+            load()
+            val seen = seenKeys ?: return emptySet()
+            val seenApps = seenPackages ?: return emptySet()
+            return keys.filterTo(HashSet()) { key -> key in seen || LayoutOps.appOf(key) in seenApps }
+        }
+    }
+
+    /**
+     * Reads the seen sets from the file, the first time only. Saves an earlier object of this
+     * class still has queued are waited for first; the app makes one per process, which reads
+     * before it saves, so it never waits there.
+     */
+    private fun load() {
+        if (loaded) return
+        if (savesQueued.get() > 0) StoreWriter.flush()
+        // Copies: the sets SharedPreferences hands out must not be kept or changed.
+        seenKeys = prefs.getStringSet(KEY_APPS, null)?.toHashSet()
+        seenPackages = prefs.getStringSet(KEY_PACKAGES, null)?.toHashSet()
+        loaded = true
+    }
+
+    /** [apps] and [packages] as the seen sets now, saved after every write queued before this one. */
+    private fun save(apps: Set<String>, packages: Set<String>) {
+        seenKeys = apps
+        seenPackages = packages
+        savesQueued.incrementAndGet()
+        StoreWriter.write {
+            try {
+                commit(prefs.edit().putStringSet(KEY_APPS, apps).putStringSet(KEY_PACKAGES, packages))
+            } finally {
+                savesQueued.decrementAndGet()
+            }
+        }
+    }
+
+    /** On the writer's thread: on disk before the next write starts, so the files change in order. */
+    private fun commit(editor: SharedPreferences.Editor) {
+        if (!editor.commit()) Log.w(TAG, "Couldn't save the apps seen")
     }
 
     private fun place(keys: List<String>, s: HomeSettings) {
@@ -104,6 +173,10 @@ class NewAppsToHome(
         const val PREFS = "new_apps"
         private const val KEY_APPS = "seenApps"
         private const val KEY_PACKAGES = "seenPackages"
+        private const val TAG = "NewAppsToHome"
+
+        /** Saves of the seen sets queued on [StoreWriter] and not done yet, by any object of this class. */
+        private val savesQueued = AtomicInteger()
 
         /**
          * Which of [installed] to add to the Home screen, in order: apps never seen before ([seen]

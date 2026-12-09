@@ -206,6 +206,19 @@ class StoreWriterTest {
     }
 
     @Test
+    fun aFlushWithATimeout_stopsWaitingThen_andTheWritesStillRunLater() {
+        layout.update { it.copy(drawerSort = DrawerSort.ALPHABETICAL) } // held: it can't finish yet
+        val started = System.nanoTime()
+        StoreWriter.flush(timeoutMillis = 200)
+        val waitedMs = (System.nanoTime() - started) / 1_000_000
+        assertTrue("waited $waitedMs ms", waitedMs in 200L..3_000L)
+        assertTrue(DrawerSort.ALPHABETICAL.name !in savedDock().orEmpty())
+
+        held.runAll()
+        assertTrue(DrawerSort.ALPHABETICAL.name in savedDock().orEmpty())
+    }
+
+    @Test
     fun aMovesWrites_runInOrder_evenOnAPoolThatWouldStartTheNewestFirst() {
         val writes = listOf("layout + journal", "rings", "clear the journal")
         val ran = mutableListOf<String>()

@@ -148,6 +148,10 @@ class MainActivity : ComponentActivity() {
     override fun onStop() {
         widgetHost.stopListening()
         super.onStop()
+        // What the home screen still has to save reaches the disk before Home Base sits in the
+        // background, where it can be killed at any time (the system waits the same way for
+        // SharedPreferences writes when an activity stops). Bounded, so a slow disk can't hang it.
+        com.homebase.launcher.data.StoreWriter.flush(timeoutMillis = 1_000L)
     }
 
     /**

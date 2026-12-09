@@ -82,6 +82,25 @@ class NewAppsToHomeForgetTest {
     }
 
     @Test
+    fun stillSeen_namesTheAppsForgettingWouldStillChange() {
+        val trial = app("trial")
+        val never = app("never")
+        // Before the first list nothing is remembered.
+        assertTrue(feature.stillSeen(listOf(trial.key)).isEmpty())
+
+        feature.onApps(Fixtures.allApps + trial)
+        assertEquals(setOf(trial.key), feature.stillSeen(listOf(trial.key, never.key)))
+        // Another launcher activity of a package still remembered in that profile counts too.
+        val alias = "com.example.trial/.Alias#0"
+        assertEquals(setOf(alias), feature.stillSeen(listOf(alias)))
+        assertTrue(feature.stillSeen(listOf(app("trial", serial = 10).key)).isEmpty())
+
+        feature.forget(setOf(trial.key))
+        assertTrue(feature.stillSeen(listOf(trial.key, alias)).isEmpty())
+        assertEquals(setOf(Fixtures.allApps[0].key), feature.stillSeen(listOf(Fixtures.allApps[0].key)))
+    }
+
+    @Test
     fun forgettingBeforeTheFirstList_changesNothing() {
         feature.forget(setOf(app("trial").key))
         // The first list is still only remembered.

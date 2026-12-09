@@ -75,6 +75,12 @@ class AppRemovalsTest {
     private val presence = FakePresence()
     private val forgotten = ArrayList<String>()
 
+    /** The app keys "Add new apps to Home" still remembers as seen (see NewAppsToHome.stillSeen). */
+    private val remembered = HashSet<String>()
+
+    /** The keys AppRemovals asked about. */
+    private val stillSeenAsked = ArrayList<String>()
+
     private val kept = listOf("mail", "camera", "notes", "music")
     private val trial = key("trial")
     private val work = key("mail", serial = 10)
@@ -101,6 +107,10 @@ class AppRemovalsTest {
             presence = presence,
             shown = { (kept.map { key(it) } + work + trial).toSet() },
             forget = { forgotten += it },
+            stillSeen = { keys ->
+                stillSeenAsked += keys
+                keys.filterTo(HashSet()) { it in remembered }
+            },
             scope = scope,
             io = Dispatchers.Unconfined,
         )
@@ -301,6 +311,69 @@ class AppRemovalsTest {
         val l = layout.state.value
         assertEquals(work, l.dock[2])
         assertTrue(l.gridItems.any { it.ref == work })
+    }
+
+    /**
+     * The home screen with nothing gone (trial is installed, just not listed) and [orderOnly]
+     * listed only in the Apps screen's order, as an app is that was never put on Home.
+     */
+    private fun appsScreenOnly(orderOnly: String): HomeLayout {
+        presence.installed += "com.example.trial#0"
+        return homeLayout().copy(drawerOrder = listOf(key("mail"), orderOnly, trial, key("camera")))
+    }
+
+    @Test
+    fun theStartUpCheck_forgetsAnAppsScreenOnlyApp_uninstalledMeanwhile_andKeepsItsPlace() = runTest {
+        val old = key("old")
+        val saved = appsScreenOnly(old)
+        remembered += old
+        val removals = setUp(backgroundScope, saved)
+        val ringsBefore = rings.state.value
+        removals.sweep(installedNow)
+
+        // Forgotten, so installing it again puts it on Home like a new app...
+        assertEquals(listOf(old), forgotten)
+        assertTrue("com.example.old#0" in presence.asked)
+        // ...and nothing else changes: the Apps screen keeps its place for that reinstall.
+        assertEquals(saved, layout.state.value)
+        assertEquals(ringsBefore, rings.state.value)
+        assertEquals(setOf(hidden), settings.state.value.hiddenApps)
+    }
+
+    @Test
+    fun theStartUpCheck_looksUpOnlyAppsScreenOnlyApps_stillRemembered() = runTest {
+        // Forgotten before (or never seen): the Apps screen's order keeps the key, but it isn't looked up again.
+        val old = key("old")
+        val removals = setUp(backgroundScope, appsScreenOnly(old))
+        removals.sweep(installedNow)
+        assertEquals(listOf(old), stillSeenAsked)
+        assertTrue("com.example.old#0" !in presence.asked)
+        assertTrue(forgotten.isEmpty())
+    }
+
+    @Test
+    fun theStartUpCheck_keepsRemembering_anAppsScreenOnlyAppThatIsStillInstalled() = runTest {
+        val old = key("old")
+        remembered += old
+        presence.installed += "com.example.old#0" // installed, just not in the list (a partial list)
+        val removals = setUp(backgroundScope, appsScreenOnly(old))
+        removals.sweep(installedNow)
+        assertTrue("com.example.old#0" in presence.asked)
+        assertTrue(forgotten.isEmpty())
+    }
+
+    @Test
+    fun theStartUpCheck_keepsRemembering_anAppsScreenOnlyAppOfALockedProfile() = runTest {
+        val workOld = key("old", serial = 10)
+        remembered += workOld
+        presence.locked += 10L
+        val saved = appsScreenOnly(workOld)
+        val removals = setUp(backgroundScope, saved)
+        removals.sweep(installedNow)
+        // The system can't see into the locked profile: nothing is forgotten or taken off.
+        assertTrue("com.example.old#10" in presence.asked)
+        assertTrue(forgotten.isEmpty())
+        assertEquals(saved, layout.state.value)
     }
 
     @Test
