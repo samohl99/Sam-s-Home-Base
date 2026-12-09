@@ -457,8 +457,10 @@ class GridPagesScreenTest {
 
 /**
  * Home actions over a live layout, like HomeViewModel's (minus the disk): grid adds and drag and
- * drop apply the same pure functions, and [model] is rebuilt from the layout. [loading] stands for
- * the apps and the saved layout not being loaded yet.
+ * drop apply the same pure functions with the same rules ([Fixtures.editContext],
+ * [Fixtures.planMove]: hidden apps don't show, nothing moves while the layout is locked), and
+ * [model] is rebuilt from the layout. [loading] stands for the apps and the saved layout not being
+ * loaded yet.
  */
 private class LivePagesActions(
     layout: HomeLayout,
@@ -486,16 +488,9 @@ private class LivePagesActions(
             badges = emptyMap(),
         ).copy(loading = loading)
 
-    private val ctx: LayoutMoves.Context
-        get() = LayoutMoves.Context(
-            shown = Fixtures.allApps.filter { it.key !in settings.hiddenApps }.mapTo(HashSet()) { it.key },
-            columns = settings.gridColumns,
-            rows = settings.gridRows,
-            folderName = RuntimeEnvironment.getApplication().getString(R.string.drawer_new_folder),
-        )
-
     override fun gridAdd(ref: String, spanX: Int, spanY: Int, page: Int?): Int? {
         calls += "gridAdd:$ref:${spanX}x$spanY:$page"
+        val ctx = Fixtures.editContext(settings)
         val id = { "item:new${nextId++}" }
         val placed = page?.let { LayoutOps.placeOnPage(layout, ref, spanX, spanY, it, ctx, id) }
             ?: LayoutOps.placeInFirstFreeCell(layout, ref, spanX, spanY, ctx, id)
@@ -505,7 +500,7 @@ private class LivePagesActions(
     }
 
     override fun moveItem(ref: String, from: ItemSource, to: DropSpot): MoveResult =
-        when (val result = LayoutMoves.plan(layout, rings, ref, from, to, ctx)) {
+        when (val result = Fixtures.planMove(layout, rings, ref, from, to, settings)) {
             is LayoutMoves.Result.Failed -> result.reason
             is LayoutMoves.Result.Moved -> {
                 moves += ref to to

@@ -95,14 +95,16 @@ class DefaultRingAppsTest {
     @Test
     fun allStockAppsBeatOtherApps_andOnlySamsungAndGoogleAppsArePreferred() {
         // Third-party apps listed first (as if they sorted first) still come after every stock app.
+        val thirdParty = listOf("com.example.chat", "com.example.music")
+        val stock = listOf(
+            "com.sec.android.app.camera", "com.sec.android.gallery3d", "com.android.vending", "com.google.android.youtube",
+            "com.google.android.apps.maps", "com.google.android.gm", "com.samsung.android.calendar",
+            "com.sec.android.app.clockpackage", "com.android.settings", "com.google.android.apps.photos",
+            "com.sec.android.app.myfiles", "com.sec.android.app.popupcalculator", "com.samsung.android.app.contacts",
+            "com.sec.android.app.samsungapps",
+        )
         val preferred = DefaultRingApps.pick(
-            listOf(
-                "com.sec.android.app.camera", "com.sec.android.gallery3d", "com.android.vending", "com.google.android.youtube",
-                "com.google.android.apps.maps", "com.google.android.gm", "com.samsung.android.calendar",
-                "com.sec.android.app.clockpackage", "com.android.settings", "com.google.android.apps.photos",
-                "com.sec.android.app.myfiles", "com.sec.android.app.popupcalculator", "com.samsung.android.app.contacts",
-                "com.sec.android.app.samsungapps", "com.whatsapp", "com.spotify.music",
-            ).sortedDescending().map { app(it) },
+            (thirdParty + stock.sortedDescending()).map { app(it) },
             listOf(0 to 14),
             emptySet(),
         ).getValue(0)

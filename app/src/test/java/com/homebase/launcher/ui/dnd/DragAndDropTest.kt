@@ -56,7 +56,6 @@ import org.junit.Rule
 import org.junit.Test
 import org.junit.runner.RunWith
 import org.robolectric.RobolectricTestRunner
-import org.robolectric.RuntimeEnvironment
 import org.robolectric.Shadows.shadowOf
 import org.robolectric.annotation.Config
 import org.robolectric.annotation.GraphicsMode
@@ -684,8 +683,9 @@ private fun androidx.compose.ui.test.SemanticsNodeInteractionCollection.onFirstN
 data class DragMove(val ref: String, val from: ItemSource, val to: DropSpot)
 
 /**
- * [RecordingActions] with a live layout and rings: [moveItem] applies [LayoutMoves] like
- * HomeViewModel does (minus the disk), and [model] is rebuilt from them like the view model's.
+ * [RecordingActions] with a live layout and rings: [moveItem] applies [LayoutMoves] with the same
+ * rules as HomeViewModel ([Fixtures.planMove]: hidden apps don't show, nothing moves while the
+ * layout is locked; minus the disk), and [model] is rebuilt from them like the view model's.
  */
 class LiveLayoutActions(
     layout: HomeLayout = WidgetFixtures.layout(DragAndDropTest.Page3),
@@ -711,14 +711,7 @@ class LiveLayoutActions(
 
     override fun moveItem(ref: String, from: ItemSource, to: DropSpot): MoveResult {
         attempts += DragMove(ref, from, to)
-        if (settings.lockLayout) return MoveResult.REFUSED
-        val ctx = LayoutMoves.Context(
-            shown = Fixtures.allApps.mapTo(HashSet()) { it.key },
-            columns = settings.gridColumns,
-            rows = settings.gridRows,
-            folderName = RuntimeEnvironment.getApplication().getString(R.string.drawer_new_folder),
-        )
-        return when (val result = LayoutMoves.plan(layout, rings, ref, from, to, ctx)) {
+        return when (val result = Fixtures.planMove(layout, rings, ref, from, to, settings)) {
             is LayoutMoves.Result.Failed -> result.reason
             is LayoutMoves.Result.Moved -> {
                 moves += DragMove(ref, from, to)
