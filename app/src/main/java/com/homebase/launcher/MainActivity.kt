@@ -15,6 +15,7 @@ import androidx.activity.SystemBarStyle
 import androidx.activity.addCallback
 import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
+import androidx.annotation.VisibleForTesting
 import androidx.compose.foundation.isSystemInDarkTheme
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.dynamicDarkColorScheme
@@ -135,8 +136,14 @@ class MainActivity : ComponentActivity() {
         lifecycleScope.launch {
             val granted = withContext(Dispatchers.IO) { BadgeAccess.isGranted(app) }
             askBadgeAccess = shouldAskBadgeAccess(graph.settings.state.value, granted, graph.settings.badgeAccessAsked)
+            badgeAccessChecks++
         }
     }
+
+    /** Notification access checks finished so far (see [onResume]); tests wait for them. Main thread only. */
+    @VisibleForTesting
+    internal var badgeAccessChecks = 0
+        private set
 
     override fun onStop() {
         widgetHost.stopListening()

@@ -49,7 +49,6 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.drawBehind
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.geometry.Offset
-import androidx.compose.ui.geometry.Rect
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.TransformOrigin
@@ -84,6 +83,7 @@ import com.homebase.launcher.ui.components.HomeDimens
 import com.homebase.launcher.ui.dnd.DragItem
 import com.homebase.launcher.ui.home.PageIndicator
 import kotlin.math.abs
+import kotlinx.coroutines.launch
 
 /**
  * One UI 8's Apps screen, opened by swiping up on the home screen; [HomeUiState.drawer] is how
@@ -119,6 +119,12 @@ internal class AppsScreenState {
 
     /** The order to show after a drop until the model has it (the store updates asynchronously). */
     var pendingOrder by mutableStateOf<List<String>?>(null)
+
+    /** The Work tab is chosen (it shows only while the phone has work apps, see [ProfileTabs]). */
+    var workTab by mutableStateOf(false)
+
+    /** Where the keyboard's search key opens the first result from. */
+    val searchBounds = SearchLaunchBounds()
 
     /** Voice input is open; its answer may come after the home screen stopped and closed this. */
     var voicePending = false
@@ -158,7 +164,10 @@ internal fun AppsScreen(
     val context = LocalContext.current
     val visible by remember(ui) { derivedStateOf { ui.drawer.isVisible } }
 
-    val items = state.ordered(model.drawer)
+    // With work apps on the phone, Personal and Work tabs, each with its own pages and search.
+    val tabs = remember(model.apps) { ProfileTabs.shown(model.apps) }
+    val onWorkTab = tabs && state.workTab
+    val items = state.ordered(if (tabs) ProfileTabs.items(model.drawer, onWorkTab) else model.drawer)
     val columns = model.settings.drawerColumns.coerceAtLeast(1)
     val rows = model.settings.drawerRows.coerceAtLeast(1)
     val perPage = columns * rows
@@ -189,8 +198,10 @@ internal fun AppsScreen(
 
     LaunchedEffect(visible) {
         if (visible) {
-            if (SystemClock.uptimeMillis() - state.closedAt > DrawerDimens.KeepPageMillis && pagerState.currentPage != 0) {
-                pagerState.scrollToPage(0)
+            if (SystemClock.uptimeMillis() - state.closedAt > DrawerDimens.KeepPageMillis) {
+                // Back to the first page, of the Personal tab.
+                state.workTab = false
+                if (pagerState.currentPage != 0) pagerState.scrollToPage(0)
             }
         } else {
             state.closedAt = SystemClock.uptimeMillis()
@@ -204,7 +215,10 @@ internal fun AppsScreen(
     }
 
     // Built while closed (only when the apps change), not in the first frame of each opening.
-    val searchIndex = remember(model.apps, model.settings.hiddenApps) { AppSearch.index(model.apps, model.settings.hiddenApps) }
+    // With tabs, each searches its own apps.
+    val searchIndex = remember(model.apps, model.settings.hiddenApps, tabs, onWorkTab) {
+        AppSearch.index(if (tabs) ProfileTabs.apps(model.apps, onWorkTab) else model.apps, model.settings.hiddenApps)
+    }
 
     if (!visible) return
 
@@ -230,8 +244,13 @@ internal fun AppsScreen(
 
     val folderName = stringResource(R.string.drawer_new_folder)
     val dragAllowed = model.drawerSort == DrawerSort.CUSTOM && !state.searching && state.menu == null && !model.loading && selection == null
+    // A tab's moves count in the whole Apps screen's order; the Work tab makes no folders (they
+    // would show on the Personal tab).
+    val wholeOrder = if (tabs) model.drawer.map { it.id } else null
     SideEffect {
         drag.items = items
+        drag.order = wholeOrder
+        drag.foldersAllowed = !onWorkTab
         drag.actions = actions
         drag.newFolderName = folderName
         drag.allowed = dragAllowed
@@ -304,11 +323,27 @@ internal fun AppsScreen(
                 .windowInsetsPadding(insets)
                 .then(opening),
         ) {
+            if (tabs) {
+                ProfileTabRow(
+                    work = onWorkTab,
+                    onSelect = { work ->
+                        if (work != state.workTab) {
+                            state.workTab = work
+                            state.pendingOrder = null
+                            drag.cancel()
+                            scope.launch { pagerState.scrollToPage(0) }
+                        }
+                    },
+                    // Out of the way of "Add to Home" and selection mode's bar, which sit there.
+                    enabled = selection == null && !drag.isDragging,
+                    modifier = Modifier.graphicsLayer { alpha = 1f - makeRoom.value },
+                )
+            }
             BoxWithConstraints(
                 Modifier
                     .weight(1f)
                     .fillMaxWidth()
-                    .padding(top = DrawerDimens.GridTop)
+                    .padding(top = if (tabs) DrawerTabDimens.GridTop else DrawerDimens.GridTop)
                     .graphicsLayer {
                         alpha = 1f - searchFade.value
                         val scale = 1f - (1f - AddToHomeScale) * makeRoom.value
@@ -369,6 +404,18 @@ internal fun AppsScreen(
                     )
                 }
             }
+            if (onWorkTab && pagesShown) {
+                val workApps = remember(model.apps) { model.apps.filter { it.isWork } }
+                val paused = workApps.all { it.profilePaused }
+                WorkAppsButton(
+                    paused = paused,
+                    enabled = !state.searching && selection == null,
+                    onClick = { workApps.map { it.user }.distinct().forEach { actions.setWorkAppsPaused(it, !paused) } },
+                    modifier = Modifier
+                        .padding(top = 6.dp)
+                        .graphicsLayer { alpha = 1f - searchFade.value },
+                )
+            }
             DrawerDots(
                 pagerState = pagerState,
                 pageCount = pageCount,
@@ -397,8 +444,13 @@ internal fun AppsScreen(
                     .fillMaxSize()
                     .then(behindMenu)
                     .windowInsetsPadding(insets.union(WindowInsets.ime))
-                    .padding(top = 8.dp, bottom = DrawerDimens.BarHeight + DrawerDimens.BarBottom + 8.dp)
+                    // Below the tabs, which stay to switch what's searched.
+                    .padding(
+                        top = 8.dp + if (tabs) DrawerTabDimens.Total else 0.dp,
+                        bottom = DrawerDimens.BarHeight + DrawerDimens.BarBottom + 8.dp,
+                    )
                     .graphicsLayer { alpha = searchFade.value },
+                launchBounds = state.searchBounds,
             )
         }
 
@@ -422,15 +474,18 @@ internal fun AppsScreen(
                 state.menu = DrawerMenuPage.MAIN
             },
             onSubmit = {
+                // The keyboard's search key opens the first result, growing out of its icon as a
+                // tap does (out of the search pill if the result isn't laid out yet).
                 val first = AppSearch.search(searchIndex, state.query.text).firstOrNull()
-                if (first != null) actions.launch(first, Rect.Zero) else keyboard?.hide()
+                if (first != null) actions.launch(first, state.searchBounds.boundsFor(first)) else keyboard?.hide()
             },
             modifier = Modifier
                 .align(Alignment.BottomCenter)
                 .then(behindMenu)
                 .windowInsetsPadding(insets.only(WindowInsetsSides.Horizontal + WindowInsetsSides.Bottom).union(WindowInsets.ime))
                 .padding(start = DrawerDimens.BarSide, end = DrawerDimens.BarSide, bottom = DrawerDimens.BarBottom)
-                .then(opening),
+                .then(opening)
+                .onGloballyPositioned { state.searchBounds.pill = it },
         )
 
         state.menu?.let { page ->

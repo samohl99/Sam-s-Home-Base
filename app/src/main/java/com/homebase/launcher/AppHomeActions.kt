@@ -129,6 +129,9 @@ class AppHomeActions(
     }
     override fun drawerSearchStore(query: String) =
         com.homebase.launcher.ui.drawer.DrawerIntents.searchStore(context, query)
+    override fun setWorkAppsPaused(user: UserHandle, paused: Boolean) {
+        SystemActions.setWorkAppsPaused(context, user, paused)
+    }
 
     // ---- Drag and drop (owned by ui/dnd) ----
     override fun moveItem(ref: String, from: com.homebase.launcher.ui.ItemSource, to: com.homebase.launcher.ui.dnd.DropSpot) =

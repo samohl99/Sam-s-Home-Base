@@ -9,7 +9,9 @@ import androidx.compose.ui.test.SemanticsMatcher
 import androidx.compose.ui.test.assert
 import androidx.compose.ui.test.assertCountEquals
 import androidx.compose.ui.test.assertIsOff
+import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.assertIsOn
+import androidx.compose.ui.test.assertIsSelected
 import androidx.compose.ui.test.junit4.createComposeRule
 import androidx.compose.ui.test.longClick
 import androidx.compose.ui.test.onAllNodesWithText
@@ -34,6 +36,7 @@ import com.homebase.launcher.ui.HomeUiState
 import com.homebase.launcher.ui.ItemSource
 import com.homebase.launcher.ui.SelectSurface
 import com.homebase.launcher.ui.SelectedItem
+import com.homebase.launcher.ui.Selection
 import com.homebase.launcher.ui.popup.FakeHomeActions
 import com.homebase.launcher.ui.popup.HomeHarness
 import kotlinx.coroutines.launch
@@ -508,6 +511,114 @@ class SelectionModeTest {
         compose.onNodeWithText("Añadir a Inicio").assertExists()
         compose.onNodeWithText("Crear carpeta").assertExists()
         compose.onRoot().saveAs("select_5_apps_screen_spanish")
+    }
+
+    // ---- The Apps screen's Personal and Work tabs ----
+
+    /** Three work apps, W1..W3 (keys "W0#0".."W2#0"), last in the Apps screen's order. */
+    private val w = Fixtures.fakeApps("W", 3, hueOffset = 300f).map { it.copy(isWork = true) }
+
+    /** [appsOnly] on a phone with a work profile: the Apps screen has Personal and Work tabs. */
+    private fun withWorkApps() = FakeHomeActions(ring1 = a.take(8), apps = (Fixtures.allApps + w).sortedBy { it.label })
+
+    /** Opens the Apps screen on its Work tab ([tab] is its name in the test's language). */
+    private fun HomeHarness.openWorkTab(tab: String = "Work") {
+        runOnUi { ui.drawer.open(scope) }
+        compose.onNodeWithText(tab).performClick()
+        compose.waitForIdle()
+    }
+
+    /**
+     * The Apps screen's folders are on the Personal tab, so the Work tab makes none: as dropping a
+     * work app on another there makes no folder, its selection bar has no Create folder. Its apps
+     * stay on the Work tab, and Add to Home still works.
+     */
+    @Test
+    fun appsScreen_workTab_selectionMakesNoFolder() {
+        val actions = withWorkApps()
+        val h = HomeHarness(compose, actions).apply { show() }
+        h.openWorkTab()
+        h.select("W1")
+        tap("W2")
+
+        val selection = h.ui.selection!!
+        assertEquals(SelectSurface.APPS, selection.surface)
+        assertEquals(listOf(SelectedItem(w[0].key, ItemSource.Drawer), SelectedItem(w[1].key, ItemSource.Drawer)), selection.items)
+        compose.onNodeWithText("2 selected").assertExists()
+        compose.onRoot().saveAs("select_7_apps_screen_work_tab")
+        compose.onAllNodesWithText("Create folder").assertCountEquals(0)
+        assertEquals(listOf(SelectAction.ADD_TO_HOME), selectionActions(selection, actions.model))
+
+        val folders = actions.layout.folders
+        compose.onNodeWithText("Add to Home").performClick()
+        compose.waitForIdle()
+        assertEquals(listOf("gridAdd:${w[0].key}", "gridAdd:${w[1].key}"), actions.calls.filter { it.startsWith("gridAdd") })
+        assertFalse(actions.calls.any { it.startsWith("folderCreate") })
+        assertEquals(folders, actions.layout.folders)
+        assertNull(h.ui.selection)
+        assertNull(h.ui.folder)
+        // Still on the Work tab, both apps where they were.
+        compose.onNodeWithText("Work").assertIsSelected()
+        compose.onNodeWithContentDescription("W1").assertIsDisplayed()
+        compose.onNodeWithContentDescription("W2").assertIsDisplayed()
+    }
+
+    /** With a work profile too, the Personal tab's selection still makes folders there. */
+    @Test
+    fun appsScreen_personalTab_selectionStillMakesFolders() {
+        val actions = withWorkApps()
+        val h = HomeHarness(compose, actions).apply { show() }
+        h.runOnUi { h.ui.drawer.open(h.scope) }
+        compose.onNodeWithText("Personal").assertIsSelected()
+        h.select("A9")
+        val anchor = h.ui.selection!!.anchor
+        tap("A10")
+        compose.onNodeWithText("Create folder").performClick()
+        compose.waitForIdle()
+
+        assertTrue("folderCreateFromSelection:Folder:${a[8].key},${a[9].key}:${ItemSource.Drawer}" in actions.calls)
+        assertEquals(FolderRequest(FakeHomeActions.NEW_FOLDER, anchor, ItemSource.Drawer), h.ui.folder)
+        assertTrue(FakeHomeActions.NEW_FOLDER in actions.layout.drawerOrder)
+    }
+
+    @Test
+    @Config(qualifiers = "+es")
+    fun appsScreen_workTab_spanish_onlyAddToHome() {
+        val h = HomeHarness(compose, withWorkApps()).apply { show() }
+        h.openWorkTab("Trabajo")
+        h.select("W1")
+        tap("W3")
+        compose.onNodeWithText("2 seleccionadas").assertExists()
+        compose.onNodeWithText("Añadir a Inicio").assertExists()
+        compose.onAllNodesWithText("Crear carpeta").assertCountEquals(0)
+        compose.onRoot().saveAs("select_8_work_tab_spanish")
+    }
+
+    /**
+     * Which tab a selection is on comes from its apps: a work app on the Apps screen's pages is on
+     * the Work tab; a personal app, or any app in one of the Apps screen's folders (they're on the
+     * Personal tab), is not. Home has no tabs.
+     */
+    @Test
+    fun selectionActions_onTheWorkTab() {
+        val model = withWorkApps().model
+        assertEquals(listOf(SelectAction.ADD_TO_HOME), selectionActions(SelectSurface.APPS, model, workTab = true))
+        fun actionsFor(surface: SelectSurface, key: String, source: ItemSource) =
+            selectionActions(Selection(surface, SelectedItem(key, source)), model)
+
+        assertEquals(listOf(SelectAction.ADD_TO_HOME), actionsFor(SelectSurface.APPS, w[0].key, ItemSource.Drawer))
+        assertEquals(
+            listOf(SelectAction.CREATE_FOLDER, SelectAction.ADD_TO_HOME),
+            actionsFor(SelectSurface.APPS, a[8].key, ItemSource.Drawer),
+        )
+        assertEquals(
+            listOf(SelectAction.CREATE_FOLDER, SelectAction.ADD_TO_HOME),
+            actionsFor(SelectSurface.APPS, w[0].key, ItemSource.InFolder(Fixtures.folder.id)),
+        )
+        assertEquals(
+            listOf(SelectAction.CREATE_FOLDER, SelectAction.REMOVE),
+            actionsFor(SelectSurface.HOME, w[0].key, ItemSource.Grid("item:w1")),
+        )
     }
 
     @Test

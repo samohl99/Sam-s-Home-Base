@@ -25,4 +25,11 @@
 
     <!-- Name of the folder made by dropping an app onto another app -->
     <string name="drawer_new_folder">Folder</string>
+
+    <!-- Tabs at the top of the Apps screen, shown when the phone has a work profile -->
+    <string name="drawer_tab_personal">Personal</string>
+    <string name="drawer_tab_work">Work</string>
+    <!-- Button on the Work tab: pauses every work app, or resumes them while they're paused -->
+    <string name="drawer_work_pause">Pause work apps</string>
+    <string name="drawer_work_resume">Resume</string>
 </resources>

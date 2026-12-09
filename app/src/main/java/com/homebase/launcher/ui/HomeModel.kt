@@ -195,6 +195,11 @@ interface HomeActions {
     fun drawerCleanUpPages() {}
     /** Opens the app store's search for [query] (the apps screen's search found no app). */
     fun drawerSearchStore(query: String) {}
+    /**
+     * Pauses ([paused]) or resumes the apps of the work profile [user] (the Apps screen's Work
+     * tab). The apps list follows once the system has done it ([AppEntry.profilePaused]).
+     */
+    fun setWorkAppsPaused(user: UserHandle, paused: Boolean) {}
 
     // ---- Long-press menu and folder extras (owned by ui/popup, ui/folder) ----
     /** [shortcut]'s icon as a [sizePx] square bitmap, or null. Blocking (binder call): call it off the main thread. */

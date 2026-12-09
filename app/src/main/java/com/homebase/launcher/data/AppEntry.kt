@@ -19,6 +19,13 @@ data class AppEntry(
      * app") or its work profile is paused. Drawn grey; tapping it shows the system's explanation.
      */
     val paused: Boolean = false,
+    /**
+     * The app is in a work profile (a managed profile: Intune, Workspace ONE, Knox), so the Apps
+     * screen lists it on its "Work" tab. Clones (Dual Messenger) and other profiles are personal.
+     */
+    val isWork: Boolean = false,
+    /** The app's whole profile is paused ("Pause work apps"); [paused] is then true as well. */
+    val profilePaused: Boolean = false,
 ) {
     val packageName: String get() = component.packageName
 

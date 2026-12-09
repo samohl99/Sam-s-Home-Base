@@ -21,4 +21,9 @@
     <string name="drawer_settings">Ajustes</string>
 
     <string name="drawer_new_folder">Carpeta</string>
+
+    <string name="drawer_tab_personal">Personal</string>
+    <string name="drawer_tab_work">Trabajo</string>
+    <string name="drawer_work_pause">Pausar aplicaciones de trabajo</string>
+    <string name="drawer_work_resume">Reanudar</string>
 </resources>

@@ -48,14 +48,16 @@ class BadgeAccessPromptTest {
 
     private fun waitForPrompt() = compose.waitUntil(5_000) { promptShows() }
 
-    /** Leaves and comes back to the home screen (onPause, onResume), then lets the access check finish. */
+    /**
+     * Leaves and comes back to the home screen (onPause, onResume), then waits until the access
+     * check that onResume starts (off the main thread) has finished and the screen shows its answer.
+     */
     private fun comeBack() {
+        val checks = activity.badgeAccessChecks
         compose.activityRule.scenario.moveToState(Lifecycle.State.STARTED)
         compose.activityRule.scenario.moveToState(Lifecycle.State.RESUMED)
-        repeat(5) {
-            Thread.sleep(50)
-            compose.waitForIdle()
-        }
+        compose.waitUntil(5_000) { activity.badgeAccessChecks > checks }
+        compose.waitForIdle()
     }
 
     @Test
@@ -114,7 +116,7 @@ class BadgeAccessPromptTest {
             .getMethod("setNotificationListenerAccessGranted", ComponentName::class.java, Boolean::class.javaPrimitiveType)
             .invoke(nm, BadgeAccess.component(activity), true)
         comeBack()
-        assertFalse(promptShows())
+        compose.waitUntil(5_000) { !promptShows() }
         assertFalse(graph.settings.badgeAccessAsked)
     }
 }

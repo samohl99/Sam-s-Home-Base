@@ -55,6 +55,8 @@ class FakeHomeActions(
     settings: HomeSettings = HomeSettings(),
     /** Ring 1's apps; the ring holds up to 10, so fewer leaves room for "Add next to it". */
     private val ring1: List<AppEntry> = Fixtures.ringA,
+    /** Every app on the phone (work apps give the Apps screen its Personal and Work tabs). */
+    private val apps: List<AppEntry> = Fixtures.allApps,
 ) : RecordingActions() {
     var layout by mutableStateOf(layout)
     var settings by mutableStateOf(settings)
@@ -71,7 +73,7 @@ class FakeHomeActions(
     /** The model as HomeViewModel would build it now (reading it in composition follows changes). */
     val model: HomeModel
         get() = buildHomeModel(
-            apps = Fixtures.allApps,
+            apps = apps,
             saved = mapOf(
                 HomePages.rings[0].id to SavedRing(ring1.map { it.key }, ring1.first().key),
                 HomePages.rings[1].id to SavedRing(Fixtures.ringB.map { it.key }, Fixtures.ringB.first().key),
@@ -110,7 +112,7 @@ class FakeHomeActions(
     /** What [LayoutOps] needs to know, as HomeViewModel works it out: the apps that show, the grid size. */
     val editContext: LayoutMoves.Context
         get() = LayoutMoves.Context(
-            shown = Fixtures.allApps.map { it.key }.filterTo(HashSet()) { it !in settings.hiddenApps },
+            shown = apps.map { it.key }.filterTo(HashSet()) { it !in settings.hiddenApps },
             columns = settings.gridColumns,
             rows = settings.gridRows,
             folderName = "Folder",

@@ -5,12 +5,32 @@ import android.content.ActivityNotFoundException
 import android.content.Context
 import android.content.Intent
 import android.content.pm.PackageManager
+import android.os.UserHandle
+import android.os.UserManager
 import android.util.Log
 import android.widget.Toast
 import com.homebase.launcher.settings.HomeSettingsActivity
 
-/** System screens the home screen opens: the notification panel, wallpaper, themes and settings. */
+/**
+ * System screens the home screen opens (the notification panel, wallpaper, themes and settings),
+ * and pausing work apps.
+ */
 object SystemActions {
+
+    /**
+     * Pauses ([paused]) or resumes the work profile [user], as the Apps screen's Work tab does on
+     * One UI ("Pausar aplicaciones de trabajo" / "Reanudar"). The default home app may do this
+     * while it's in front, without any permission. False when it isn't done right away: resuming
+     * may first ask for the work profile's lock (the system resumes it once that's entered), or
+     * the system refused. The app list follows through the profile broadcasts (AppRepository).
+     */
+    fun setWorkAppsPaused(context: Context, user: UserHandle, paused: Boolean): Boolean = try {
+        context.getSystemService(UserManager::class.java).requestQuietModeEnabled(paused, user)
+    } catch (e: RuntimeException) {
+        // Not the default home app (SecurityException), or not a profile that can be paused.
+        Log.w(TAG, "Can't ${if (paused) "pause" else "resume"} the apps of $user", e)
+        false
+    }
 
     /**
      * Pulls down the notification panel, like swiping down on One UI's home screen.
