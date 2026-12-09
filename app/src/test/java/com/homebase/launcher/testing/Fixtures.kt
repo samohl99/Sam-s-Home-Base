@@ -14,6 +14,8 @@ import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.test.SemanticsNodeInteraction
 import androidx.compose.ui.test.captureToImage
 import com.homebase.launcher.HomePages
+import com.homebase.launcher.LayoutMoves
+import com.homebase.launcher.R
 import com.homebase.launcher.buildHomeModel
 import com.homebase.launcher.data.AppEntry
 import com.homebase.launcher.data.DrawerSort
@@ -24,11 +26,16 @@ import com.homebase.launcher.data.HomeSettings
 import com.homebase.launcher.data.SavedRing
 import com.homebase.launcher.ui.HomeActions
 import com.homebase.launcher.ui.HomeModel
+import com.homebase.launcher.ui.ItemSource
+import com.homebase.launcher.ui.dnd.DropSpot
+import com.homebase.launcher.ui.dnd.MoveResult
 import java.io.File
+import org.robolectric.RuntimeEnvironment
 
 /**
  * Shared test data: fake apps with generated icons, a realistic [HomeModel], a [HomeActions]
- * that records calls, a wallpaper-like background and screenshot saving.
+ * that records calls, layout edits the way HomeViewModel makes them (for fakes that keep a live
+ * layout), a wallpaper-like background and screenshot saving.
  *
  * Robolectric tests run on an S26+-sized screen: `@Config(sdk = [36], qualifiers = "w384dp-h832dp-420dpi")`
  * with `@GraphicsMode(GraphicsMode.Mode.NATIVE)`. Screenshots go to app/build/screenshots/.
@@ -92,6 +99,37 @@ object Fixtures {
         settings = settings,
         badges = badges,
     )
+
+    /**
+     * What layout edits need besides the saved layout, as HomeViewModel.editContext builds it: the
+     * apps that show are [apps] (the installed ones) less [settings]' hidden apps, the grid pages'
+     * size, and the name of a folder made by dropping an app onto another.
+     */
+    fun editContext(settings: HomeSettings, apps: List<AppEntry> = allApps): LayoutMoves.Context = LayoutMoves.Context(
+        shown = apps.mapNotNullTo(HashSet()) { app -> app.key.takeIf { it !in settings.hiddenApps } },
+        columns = settings.gridColumns,
+        rows = settings.gridRows,
+        folderName = RuntimeEnvironment.getApplication().getString(R.string.drawer_new_folder),
+    )
+
+    /**
+     * A drag and drop move as HomeViewModel.moveItem makes it, minus the disk: refused while the
+     * home screen layout is locked, otherwise worked out by [LayoutMoves.plan] with [editContext].
+     * Fakes that keep a live layout apply a [LayoutMoves.Result.Moved] to it.
+     */
+    fun planMove(
+        layout: HomeLayout,
+        rings: Map<Int, SavedRing>,
+        ref: String,
+        from: ItemSource,
+        to: DropSpot,
+        settings: HomeSettings,
+        apps: List<AppEntry> = allApps,
+    ): LayoutMoves.Result = if (settings.lockLayout) {
+        LayoutMoves.Result.Failed(MoveResult.REFUSED)
+    } else {
+        LayoutMoves.plan(layout, rings, ref, from, to, editContext(settings, apps))
+    }
 
     /** A sunset-like gradient standing in for the system wallpaper. */
     val Wallpaper = Brush.verticalGradient(

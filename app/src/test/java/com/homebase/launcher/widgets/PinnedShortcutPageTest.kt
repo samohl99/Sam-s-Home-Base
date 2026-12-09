@@ -35,6 +35,7 @@ import androidx.compose.ui.test.performTouchInput
 import androidx.compose.ui.unit.dp
 import com.homebase.launcher.HomePages
 import com.homebase.launcher.LayoutMoves
+import com.homebase.launcher.LayoutOps
 import com.homebase.launcher.buildHomeModel
 import com.homebase.launcher.data.AppEntry
 import com.homebase.launcher.data.GridItem
@@ -404,8 +405,9 @@ class PinnedShortcutPageTest {
     }
 
     /**
-     * Records what the home screen asks for, with a live layout: moves go through [LayoutMoves]
-     * and Remove through the same edit as HomeViewModel, so the screen follows them.
+     * Records what the home screen asks for, with a live layout: moves follow the same rules as
+     * HomeViewModel.moveItem ([Fixtures.planMove]: refused while the layout is locked, hidden apps
+     * don't show) and Remove makes the same edit ([LayoutOps.gridRemove]), so the screen follows them.
      */
     private class ShortcutActions(
         layout: HomeLayout,
@@ -416,14 +418,15 @@ class PinnedShortcutPageTest {
         var shortcuts by mutableStateOf(shortcuts)
         val settings = settings
         val moves = mutableListOf<Pair<String, DropSpot>>()
+        private val rings = mapOf(
+            HomePages.rings[0].id to SavedRing(Fixtures.ringA.map { it.key }, Fixtures.ringA[0].key),
+            HomePages.rings[1].id to SavedRing(Fixtures.ringB.map { it.key }, Fixtures.ringB[0].key),
+        )
 
         val model: HomeModel
             get() = buildHomeModel(
                 apps = Fixtures.allApps,
-                saved = mapOf(
-                    HomePages.rings[0].id to SavedRing(Fixtures.ringA.map { it.key }, Fixtures.ringA[0].key),
-                    HomePages.rings[1].id to SavedRing(Fixtures.ringB.map { it.key }, Fixtures.ringB[0].key),
-                ),
+                saved = rings,
                 layout = layout,
                 settings = settings,
                 badges = emptyMap(),
@@ -438,17 +441,10 @@ class PinnedShortcutPageTest {
         }
         override fun gridRemove(itemId: String) {
             calls += "gridRemove:$itemId"
-            layout = layout.copy(gridItems = layout.gridItems.filterNot { it.id == itemId })
+            layout = LayoutOps.gridRemove(layout, itemId)
         }
-        override fun moveItem(ref: String, from: ItemSource, to: DropSpot): MoveResult {
-            val ctx = LayoutMoves.Context(
-                shown = Fixtures.allApps.mapTo(HashSet()) { it.key },
-                columns = settings.gridColumns,
-                rows = settings.gridRows,
-                folderName = "Carpeta",
-            )
-            val rings = mapOf(HomePages.rings[0].id to SavedRing(Fixtures.ringA.map { it.key }, Fixtures.ringA[0].key))
-            return when (val result = LayoutMoves.plan(layout, rings, ref, from, to, ctx)) {
+        override fun moveItem(ref: String, from: ItemSource, to: DropSpot): MoveResult =
+            when (val result = Fixtures.planMove(layout, rings, ref, from, to, settings)) {
                 is LayoutMoves.Result.Failed -> result.reason
                 is LayoutMoves.Result.Moved -> {
                     moves += ref to to
@@ -456,7 +452,6 @@ class PinnedShortcutPageTest {
                     MoveResult.MOVED
                 }
             }
-        }
     }
 
     private companion object {

@@ -1,7 +1,7 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
     <string name="settings_add_new_apps">Añadir aplicaciones nuevas a Inicio</string>
-    <string name="settings_show_apps_button">Mostrar botón de pantalla Aplicaciones</string>
+    <string name="settings_show_apps_button">Mostrar botón de pantalla Aplicaciones en pantalla Inicio</string>
     <string name="settings_access_restricted_hint">Si Android indica que este ajuste está restringido, abre Información de aplicación de Home Base, toca Más opciones y luego Permitir ajustes restringidos.</string>
 
     <string name="home_apps_button">Aplicaciones</string>
