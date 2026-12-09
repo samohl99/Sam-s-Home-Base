@@ -86,6 +86,7 @@ class HomeViewModel(application: Application) : AndroidViewModel(application) {
         presence = graph.apps.presence,
         shown = ::shownApps,
         forget = { keys -> graph.newApps.forget(keys) },
+        stillSeen = { keys -> graph.newApps.stillSeen(keys) },
         scope = viewModelScope,
     )
 
@@ -381,6 +382,8 @@ internal class AppRemovals(
     private val shown: () -> Set<String>,
     /** Told the keys of apps that are gone, so installing one again counts as a new app (NewAppsToHome.forget). */
     private val forget: (Set<String>) -> Unit,
+    /** Of the app keys given, those still remembered as seen (NewAppsToHome.stillSeen): [forget] would change something. */
+    private val stillSeen: (Collection<String>) -> Set<String>,
     /** Where a removed profile is followed until it's gone ([onRemoval]); the home screen's lifetime. */
     private val scope: CoroutineScope,
     private val io: CoroutineDispatcher = Dispatchers.IO,
@@ -450,21 +453,31 @@ internal class AppRemovals(
      * The start-up check: of the apps saved on the home screen (and the hidden ones), those not
      * in [installed] are looked up one by one, and taken off when their profile no longer exists
      * or the system says they aren't installed (in a profile that is unlocked and not paused).
-     * Empty pages left between others by older versions go too. Call on the main thread.
+     * Apps listed only in the Apps screen's order keep their place there (for a reinstall), but
+     * those still remembered as seen are looked up the same way and forgotten when gone, as an
+     * uninstall seen as it happens does. Empty pages left between others by older versions go
+     * too. Call on the main thread.
      */
     suspend fun sweep(installed: List<AppEntry>) {
         val listed = installed.mapTo(HashSet()) { it.key }
-        val candidates = savedKeys(withAppsScreenOrder = false).filterNot { it in listed }
-        val gone = if (candidates.isEmpty()) emptySet() else withContext(io) { confirmGone(candidates) }
+        val candidates = savedKeys(withAppsScreenOrder = false).filterNotTo(HashSet()) { it in listed }
+        val orderOnly = layout.state.value.drawerOrder.filter { Refs.isApp(it) && it !in listed && it !in candidates }
+        val (gone, goneOrderOnly) = if (candidates.isEmpty() && orderOnly.isEmpty()) {
+            emptySet<String>() to emptySet()
+        } else {
+            // Only apps "Add new apps to Home" still remembers: the order keeps every key forever.
+            withContext(io) { confirmGone(candidates) to confirmGone(stillSeen(orderOnly)) }
+        }
         if (gone.isNotEmpty()) {
             Log.i(TAG, "Taking ${gone.size} uninstalled app(s) off the home screen")
             takeOff(gone)
         }
+        if (goneOrderOnly.isNotEmpty()) forget(goneOrderOnly)
         layout.update { l -> if (l.initialized && !l.loadFailed) LayoutOps.compactGridPages(l) else l }
     }
 
     /** Of [keys], the apps the system confirms gone. Blocking. */
-    private fun confirmGone(keys: List<String>): Set<String> {
+    private fun confirmGone(keys: Collection<String>): Set<String> {
         val userGone = HashMap<Long, Boolean>()
         return keys.filterTo(HashSet()) { key ->
             val serial = LayoutOps.serialOf(key) ?: return@filterTo false

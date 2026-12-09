@@ -60,15 +60,17 @@ object StoreWriter {
     }
 
     /**
-     * Waits until every write queued so far is done. The stores call it before they read the disk,
-     * so a store never reads older data than was saved. In the app nothing is queued then (each
-     * store is made once per process), so it returns at once.
+     * Waits until every write queued so far is done, or [timeoutMillis] has passed. The stores
+     * call it before they read the disk, so a store never reads older data than was saved. In the
+     * app nothing is queued then (each store is made once per process), so it returns at once.
+     * The home screen also calls it when it stops, with a short timeout, as the system does for
+     * SharedPreferences writes: a launcher in the background can be killed at any time.
      */
-    fun flush() {
+    fun flush(timeoutMillis: Long = FLUSH_TIMEOUT_MILLIS) {
         if (unfinished.get() == 0 || writing === Thread.currentThread()) return
         val done = CountDownLatch(1)
         executor.execute { done.countDown() }
-        if (!done.await(FLUSH_TIMEOUT_SECONDS, TimeUnit.SECONDS)) Log.w(TAG, "Saving is taking long")
+        if (!done.await(timeoutMillis, TimeUnit.MILLISECONDS)) Log.w(TAG, "Saving is taking long")
     }
 
     /**
@@ -80,7 +82,7 @@ object StoreWriter {
         this.executor = executor ?: background
     }
 
-    private const val FLUSH_TIMEOUT_SECONDS = 5L
+    private const val FLUSH_TIMEOUT_MILLIS = 5_000L
 }
 
 /**

@@ -29,6 +29,7 @@ import com.homebase.launcher.HomePages
 import com.homebase.launcher.LayoutOps
 import com.homebase.launcher.R
 import com.homebase.launcher.buildHomeModel
+import com.homebase.launcher.data.AppEntry
 import com.homebase.launcher.data.GridItem
 import com.homebase.launcher.data.HomeSettings
 import com.homebase.launcher.data.SavedRing
@@ -53,9 +54,9 @@ import org.robolectric.annotation.GraphicsMode
 
 /**
  * Edit mode's trash above each home grid page (One UI's "Remove page"), on the real home screen:
- * it shows only above grid pages, an empty page added with "+" goes at once, and a page with
- * something on it asks first and goes only on "Remove". Screenshots:
- * app/build/screenshots/remove_page_*.png.
+ * it shows only above grid pages, a page that looks empty (added with "+", left between others,
+ * or holding only a hidden app) goes at once, and a page that shows something asks first and goes
+ * only on "Remove". Screenshots: app/build/screenshots/remove_page_*.png.
  */
 @RunWith(RobolectricTestRunner::class)
 @GraphicsMode(GraphicsMode.Mode.NATIVE)
@@ -273,6 +274,96 @@ class RemovePageTest {
     }
 
     @Test
+    fun aPageWithAShownItemAndAHiddenOne_stillAsksFirst() {
+        // C2 is hidden; C3 still shows on the middle page.
+        val live = LivePages(threePages, HomeSettings(hiddenApps = setOf(c[1].key)))
+        show(live, page = HomePages.pagerPageOf(1))
+        editMode(true)
+        assertFalse(isOnScreen("C2"))
+        assertTrue(isOnScreen("C3"))
+
+        trashOnScreen().performClick()
+        compose.waitForIdle()
+        compose.onNodeWithText(str(R.string.home_remove_page_title)).assertExists()
+        assertTrue(live.calls.none { it.startsWith("removeGridPage") })
+
+        compose.onNodeWithText(str(R.string.home_remove_page_confirm)).performClick()
+        compose.waitForIdle()
+        assertEquals(listOf("removeGridPage:1"), live.calls.filter { it.startsWith("removeGridPage") })
+        assertEquals(listOf(threePages[0], threePages[3].copy(page = 1)), live.layout.gridItems)
+    }
+
+    @Test
+    fun whileTheAppsLoad_aPageWithSavedApps_asksFirst() {
+        // Nothing but widgets shows until the apps are listed: the saved apps still count.
+        val live = LivePages(threePages, apps = null)
+        show(live, page = HomePages.pagerPageOf(1))
+        editMode(true)
+
+        trashOnScreen().performClick()
+        compose.waitForIdle()
+        compose.onNodeWithText(str(R.string.home_remove_page_title)).assertExists()
+        assertTrue(live.calls.none { it.startsWith("removeGridPage") })
+        assertEquals(threePages, live.layout.gridItems)
+    }
+
+    // ---- A page that looks empty goes at once ----
+
+    @Test
+    fun aPageHoldingOnlyAHiddenApp_looksEmpty_andItsTrashRemovesItWithoutAsking() {
+        // C2 is the only item on the middle grid page, and it's hidden: the page shows the empty-page hint.
+        val live = LivePages(listOf(threePages[0], threePages[1], threePages[3]), HomeSettings(hiddenApps = setOf(c[1].key)))
+        show(live, page = HomePages.pagerPageOf(1))
+        assertFalse(isOnScreen("C2"))
+        assertTrue(isTextOnScreen(str(R.string.widgets_page_empty)))
+        editMode(true)
+        compose.onAllNodesWithContentDescription(removePage).assertCountEquals(3)
+        compose.onRoot().saveAs("remove_page_3_hidden_only")
+
+        trashOnScreen().performClick()
+        compose.waitForIdle()
+
+        // No "Remove page?" for a page that shows nothing: it goes, with the hidden app's spot.
+        compose.onAllNodesWithText(str(R.string.home_remove_page_title)).assertCountEquals(0)
+        assertEquals(listOf("removeGridPage:1"), live.calls.filter { it.startsWith("removeGridPage") })
+        assertEquals(listOf(threePages[0], threePages[3].copy(page = 1)), live.layout.gridItems)
+        assertTrue(ui.editMode)
+        assertEquals(HomePages.pagerPageOf(1), pagerState.currentPage)
+        assertTrue(isOnScreen("C4"))
+    }
+
+    @Test
+    fun anEmptyPageLeftBetweenOthers_hasATrash_thatRemovesItAtOnce() {
+        // C1 on the first grid page, nothing on the second, C4 on the third.
+        val gap = listOf(threePages[0], threePages[3])
+        val live = LivePages(gap)
+        show(live, page = HomePages.pagerPageOf(1))
+        editMode(true)
+        assertTrue(isTextOnScreen(str(R.string.widgets_page_empty)))
+        compose.onAllNodesWithContentDescription(removePage).assertCountEquals(3)
+        assertEquals(1, trashesOnScreen().size)
+        compose.onRoot().saveAs("remove_page_4_empty_middle")
+
+        trashOnScreen().performClick()
+        compose.waitForIdle()
+
+        compose.onAllNodesWithText(str(R.string.home_remove_page_title)).assertCountEquals(0)
+        assertEquals(listOf("removeGridPage:1"), live.calls.filter { it.startsWith("removeGridPage") })
+        assertEquals(listOf(threePages[0], threePages[3].copy(page = 1)), live.layout.gridItems)
+        assertEquals(2, HomePages.gridPages(live.layout, ui))
+        assertTrue(isOnScreen("C4"))
+        assertTrue(ui.editMode)
+    }
+
+    @Test
+    fun noTrash_onAnEmptyPageLeftBetweenOthers_whileTheLayoutIsLocked() {
+        val locked = LivePages(listOf(threePages[0], threePages[3]), HomeSettings(lockLayout = true))
+        show(locked, page = HomePages.pagerPageOf(1))
+        editMode(true)
+        compose.onAllNodesWithContentDescription(removePage).assertCountEquals(0)
+    }
+
+    @Test
     @Config(qualifiers = "es-w384dp-h832dp-420dpi")
     fun inSpanish() {
         val live = LivePages(threePages)
@@ -324,6 +415,13 @@ class RemovePageTest {
             .any { !it.boundsInRoot.isEmpty && it.boundsInRoot.center.x in 0f..width }
     }
 
+    /** Whether [text] shows on the page showing (pages beside it are composed too). */
+    private fun isTextOnScreen(text: String): Boolean {
+        val width = rootWidth
+        return compose.onAllNodesWithText(text).fetchSemanticsNodes()
+            .any { !it.boundsInRoot.isEmpty && it.boundsInRoot.center.x in 0f..width }
+    }
+
     private fun str(id: Int): String = RuntimeEnvironment.getApplication().getString(id)
 
     private companion object {
@@ -336,7 +434,12 @@ class RemovePageTest {
  * Home actions over a live grid layout, like HomeViewModel's: removing a page applies the same
  * pure function ([LayoutOps.removeGridPage]) and [model] is rebuilt from the layout.
  */
-private class LivePages(gridItems: List<GridItem>, private val settings: HomeSettings = HomeSettings()) : RecordingActions() {
+private class LivePages(
+    gridItems: List<GridItem>,
+    private val settings: HomeSettings = HomeSettings(),
+    /** The installed apps; null while they're still loading. */
+    private val apps: List<AppEntry>? = Fixtures.allApps,
+) : RecordingActions() {
     var layout by mutableStateOf(Fixtures.layout(gridItems = gridItems))
 
     private val rings = mapOf(
@@ -345,7 +448,7 @@ private class LivePages(gridItems: List<GridItem>, private val settings: HomeSet
     )
 
     val model: HomeModel
-        get() = buildHomeModel(apps = Fixtures.allApps, saved = rings, layout = layout, settings = settings, badges = emptyMap())
+        get() = buildHomeModel(apps = apps, saved = rings, layout = layout, settings = settings, badges = emptyMap())
 
     override fun removeGridPage(gridPage: Int) {
         calls += "removeGridPage:$gridPage"

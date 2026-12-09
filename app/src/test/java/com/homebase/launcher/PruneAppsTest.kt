@@ -253,6 +253,33 @@ class PruneAppsTest {
         assertEquals("folder:new", created.layout.gridItems.single { it.id == "item:a" }.ref)
     }
 
+    @Test
+    fun selectCreateFolder_fromEveryAppOfAHomeFolderAloneOnAMiddlePage_leavesNoEmptyPage() {
+        // Page 0: A with free cells; page 1: only the home folder "Social"; page 2: B.
+        val social = Folder("folder:social", "Social", 0, listOf(kept[4], kept[5]))
+        val l = layout(
+            listOf(GridItem("item:a", kept[1], 0, 0), GridItem("item:f", social.id, 0, 0, page = 1), GridItem("item:b", kept[2], 0, 0, page = 2)),
+            folders = listOf(social),
+        )
+        // Select inside "Social", tick both its apps, Create folder: "Social" dissolves with its cell,
+        // and no ticked app has a cell of its own, so the new folder takes the first free cell.
+        val created = LayoutOps.folderCreateFromSelection(
+            l, "Folder", social.keys, ItemSource.InFolder(social.id), ctx(kept), { "folder:new" }, { "item:new" },
+        )!!
+        val out = created.layout
+        assertEquals(
+            setOf("item:a" to 0, "item:new" to 0, "item:b" to 1),
+            out.gridItems.mapTo(HashSet()) { it.id to it.page },
+        )
+        assertEquals(GridItem("item:new", "folder:new", 1, 0), out.gridItems.single { it.id == "item:new" })
+        assertEquals(2, out.gridPageCount)
+        assertTrue((0 until out.gridPageCount).all { out.gridItemsOn(it).isNotEmpty() })
+        assertFalse(social.id in out.folders)
+        assertEquals(social.keys, out.folders.getValue("folder:new").keys)
+        // The folder that opens next is found by its item id, which compaction kept.
+        assertEquals("item:new", created.folder.gridItemId)
+    }
+
     // ---- Removing a page ----
 
     @Test
@@ -285,6 +312,18 @@ class PruneAppsTest {
         val removed = LayoutOps.removeGridPage(l, 1)
         assertSame(l, removed.layout)
         assertTrue(removed.widgetIds.isEmpty())
+    }
+
+    @Test
+    fun removeGridPage_ofAnEmptyMiddlePage_movesTheLaterPagesDown() {
+        // An empty page left between others (saved by an older version, say): its trash takes it away.
+        val l = layout(listOf(GridItem("item:a", kept[1], 0, 0), GridItem("item:c", kept[3], 1, 1, page = 2)))
+        assertEquals(3, l.gridPageCount)
+        val removed = LayoutOps.removeGridPage(l, 1)
+        assertEquals(listOf(GridItem("item:a", kept[1], 0, 0), GridItem("item:c", kept[3], 1, 1, page = 1)), removed.layout.gridItems)
+        assertEquals(2, removed.layout.gridPageCount)
+        assertTrue(removed.widgetIds.isEmpty())
+        assertEquals(l.folders, removed.layout.folders)
     }
 
     // ---- Following the page showing ----
